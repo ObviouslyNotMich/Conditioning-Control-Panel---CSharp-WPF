@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Controls;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
@@ -65,13 +66,13 @@ public sealed class AudioSettingsTests
                 // The ↻ button re-enumerates for every surface (the list may be cached from startup).
                 Click(H<Button>("HomeBtnAudioOutputRefresh"));
                 Assert.Equal(37, A<Slider>("SliderMaster").Value);
-                Assert.Equal("37%", A<TextBlock>("TxtMaster").Text);
+                Assert.Equal("37%", A<RowValue>("TxtMaster").Text);
                 Assert.Equal("22%", H<TextBlock>("HomeTxtVideoVolume").Text);
-                Assert.Equal("61%", A<TextBlock>("TxtDuck").Text);
+                Assert.Equal("61%", A<RowValue>("TxtDuck").Text);
                 Assert.Same(Headset, A<ComboBox>("CmbAudioOutputDevice").SelectedItem);
                 Assert.Same(Headset, H<ComboBox>("HomeCmbAudioOutputDevice").SelectedItem);
                 Assert.True(A<Border>("AudioSyncLatencyPanel").IsVisible);
-                Assert.Equal("-40ms", A<TextBlock>("TxtAudioSyncLatency").Text);
+                Assert.Equal("-40ms", A<RowValue>("TxtAudioSyncLatency").Text);
                 Assert.Equal("stale-id", s.AudioOutputDeviceId);   // painting writes nothing
 
                 // Settings slider -> settings + the dashboard copy.
@@ -86,8 +87,8 @@ public sealed class AudioSettingsTests
                 H<CheckBox>("HomeChkAudioDuck").IsChecked = false;
                 H<CheckBox>("HomeChkExcludeBambiCloudDucking").IsChecked = false;
                 Assert.Equal((80, 45, false, false), (s.VideoVolume, s.DuckingLevel, s.AudioDuckingEnabled, s.ExcludeBambiCloudFromDucking));
-                Assert.Equal("80%", A<TextBlock>("TxtVideoVolume").Text);
-                Assert.Equal("45%", A<TextBlock>("TxtDuck").Text);
+                Assert.Equal("80%", A<RowValue>("TxtVideoVolume").Text);
+                Assert.Equal("45%", A<RowValue>("TxtDuck").Text);
                 Assert.False(A<CheckBox>("ChkAudioDuck").IsChecked);
                 Assert.False(A<CheckBox>("ChkExcludeBambiCloudDucking").IsChecked);
 
@@ -99,7 +100,7 @@ public sealed class AudioSettingsTests
 
                 A<Slider>("SliderAudioSyncLatency").Value = 120;
                 Assert.Equal(120, s.Haptics.AudioSync.ManualLatencyOffsetMs);
-                Assert.Equal("+120ms", A<TextBlock>("TxtAudioSyncLatency").Text);
+                Assert.Equal("+120ms", A<RowValue>("TxtAudioSyncLatency").Text);
 
                 // Test Audio: the WPF diagnostics text in WPF's dialog title, built off the UI thread.
                 Click(H<Button>("HomeBtnTestAudio"));

@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Services;
@@ -40,14 +41,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
 
         private readonly Control _owner;
         private readonly Slider _master, _video, _duck;
-        private readonly TextBlock _txtMaster, _txtVideo, _txtDuck;
+        private readonly Control _txtMaster, _txtVideo, _txtDuck;
         private readonly CheckBox _duckOn, _exclude;
         private readonly ComboBox _output;
         private SettingsService? _service;
         private bool _syncing;
 
-        internal AudioSettingsBinder(Control owner, Slider master, TextBlock txtMaster, Slider video, TextBlock txtVideo,
-            CheckBox duckOn, Slider duck, TextBlock txtDuck, CheckBox exclude, ComboBox output, Button refresh, Button test)
+        internal AudioSettingsBinder(Control owner, Slider master, Control txtMaster, Slider video, Control txtVideo,
+            CheckBox duckOn, Slider duck, Control txtDuck, CheckBox exclude, ComboBox output, Button refresh, Button test)
         {
             (_owner, _master, _txtMaster, _video, _txtVideo, _duckOn, _duck, _txtDuck, _exclude, _output) =
                 (owner, master, txtMaster, video, txtVideo, duckOn, duck, txtDuck, exclude, output);
@@ -97,9 +98,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                 if ((int)_master.Value != s.MasterVolume) _master.Value = s.MasterVolume;
                 if ((int)_video.Value != s.VideoVolume) _video.Value = s.VideoVolume;
                 if ((int)_duck.Value != s.DuckingLevel) _duck.Value = s.DuckingLevel;
-                _txtMaster.Text = $"{s.MasterVolume}%";
-                _txtVideo.Text = $"{s.VideoVolume}%";
-                _txtDuck.Text = $"{s.DuckingLevel}%";
+                SetValueText(_txtMaster, $"{s.MasterVolume}%");
+                SetValueText(_txtVideo, $"{s.VideoVolume}%");
+                SetValueText(_txtDuck, $"{s.DuckingLevel}%");
                 _duckOn.IsChecked = s.AudioDuckingEnabled;
                 _exclude.IsChecked = s.ExcludeBambiCloudFromDucking;
 
@@ -113,6 +114,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.AppSettings
                     ?? devices.FirstOrDefault();
             }
             finally { _syncing = false; }
+        }
+
+        private static void SetValueText(Control target, string text)
+        {
+            if (target is RowValue rv) rv.Text = text;
+            else if (target is TextBlock tb) tb.Text = text;
         }
 
         private void Edit(Action<Models.AppSettings> write, Action? live = null)

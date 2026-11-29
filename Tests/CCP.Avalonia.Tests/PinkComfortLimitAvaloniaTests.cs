@@ -11,6 +11,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Views.Controls.AppSettings;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Overlays;
@@ -111,7 +112,7 @@ public sealed class PinkComfortLimitAvaloniaTests
             var box = section.FindControl<CheckBox>("ChkPinkComfortLimit")!;
             var panel = section.FindControl<Grid>("PnlPinkComfortLimit")!;
             var slider = section.FindControl<Slider>("SliderPinkComfortLimit")!;
-            var label = section.FindControl<TextBlock>("TxtPinkComfortLimit")!;
+            var label = section.FindControl<RowValue>("TxtPinkComfortLimit")!;
             Assert.False(box.IsChecked);
             Assert.False(panel.IsVisible);   // the slider shows only while the limit is on
 

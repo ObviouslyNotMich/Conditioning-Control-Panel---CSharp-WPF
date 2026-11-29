@@ -1809,5 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-s20-rows-settings">2026-11-29: Settings Readable Rows adaptations (s20-rows-settings; worker)</h2>
+<ul>
+<li>Option rows set <code>MinHeight="46"</code> inline on each <code>Grid</code> rather than referencing <code>OptionRow</code>, because the shared <code>OptionRow</code> style lands in <code>s20-rows-parts-a</code>.</li>
+<li><code>AudioSettingsBinder</code> accepts <code>Control</code> for its three value readouts (writing <code>RowValue.Text</code> or <code>TextBlock.Text</code>) so <code>AudioSettingsSection</code> uses <code>RowValue</code> now while the Home dashboard <code>SettingsTabView</code> keeps <code>TextBlock</code> until <code>s20-rows-studio-r2</code> upgrades it.</li>
+<li>Avalonia-only rows/controls inside the upgraded cards wear the same look without dropping existing wiring: <code>PerformanceSettingsSection.CmbLighterEffects</code> uses <code>RowLabel</code> with <code>Emblem="Perf"</code>; <code>DevicesSettingsSection</code> keeps <code>x:Name="DriftChip"</code> on the single-column drift row <code>Grid</code> and <code>TxtDriftUnavailable</code> beneath its <code>RowLabel</code>; icon-prefixed keys (<code>btn_escape</code>, <code>setting_no_panic</code>) keep <code>{loc:StrBare ...}</code> to satisfy <code>IconGuardTests</code>.</li>
+</ul>
 </body>
 </html>

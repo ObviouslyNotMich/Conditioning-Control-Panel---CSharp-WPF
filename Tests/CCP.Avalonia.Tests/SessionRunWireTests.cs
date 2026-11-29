@@ -64,7 +64,7 @@ public sealed class SessionRunWireTests
                 Assert.Equal(level, home.FindControl<Slider>("HomeSliderDuck")!.Value);
                 Assert.Equal(enabled, audio.FindControl<CheckBox>("ChkAudioDuck")!.IsChecked);
                 Assert.Equal(enabled, home.FindControl<CheckBox>("HomeChkAudioDuck")!.IsChecked);
-                Assert.Equal($"{level}%", audio.FindControl<TextBlock>("TxtDuck")!.Text);
+                Assert.Equal($"{level}%", audio.FindControl<ConditioningControlPanel.Avalonia.Controls.Rows.RowValue>("TxtDuck")!.Text);
                 Assert.Equal($"{level}%", home.FindControl<TextBlock>("HomeTxtDuck")!.Text);
             }
             Check(20, false);
