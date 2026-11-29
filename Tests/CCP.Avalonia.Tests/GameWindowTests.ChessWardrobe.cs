@@ -188,4 +188,102 @@ public sealed partial class GameWindowTests
         }
         finally { PrizeOwnership.ResetHeld(); (GameWindow.PbpHttpClient, GameWindow.PbpServerBase, PrizeOwnership.IsGranted, CoreAccount.UnifiedUserId, CoreSecrets.RetrieveProvider) = old; }
     });
+
+    private sealed class StockHttp : HttpMessageHandler
+    {
+        internal readonly List<(string Method, string Path, string? Token)> Calls = new();
+        internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? OnSend;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var token = request.Headers.TryGetValues(PbpNetRelay.TokenHeader, out var v) ? v.SingleOrDefault() : null;
+            Calls.Add((request.Method.Method, request.RequestUri!.PathAndQuery, token));
+            if (OnSend != null) return OnSend(request, ct);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+        }
+    }
+
+    [Fact]
+    public void ChessWardrobe_PostsStockDatesAtReadyAndCounterClose_AndIgnoresFailures() => RunBoard(() =>
+    {
+        var old = (GameWindow.PbpHttpClient, GameWindow.PbpServerBase, GameWindow.CounterHttp, GameWindow.CounterServerBase,
+            CoreAccount.UnifiedUserId, CoreSecrets.RetrieveProvider);
+        using var transport = new StockHttp();
+        using var http = new HttpClient(transport);
+        try
+        {
+            PrizeOwnership.ResetHeld();
+            GameWindow.PbpHttpClient = () => http;
+            GameWindow.PbpServerBase = () => "http://stock.test";
+            GameWindow.CounterHttp = () => http;
+            GameWindow.CounterServerBase = () => "http://stock.test";
+            CoreSecrets.RetrieveProvider = n => n == CoreSecrets.AuthToken ? "stock-token" : null;
+            CoreSettings.Current.OfflineMode = false;
+            CoreSettings.Current.UnifiedId = CoreAccount.UnifiedUserId = "u-stock";
+
+            var shopStatus = HttpStatusCode.OK;
+            var shopBody = """{"ok":true,"prizes":{"revision":1,"grants":[]},"tabs":[{"id":"kart","later":[{"id":"kart.body.x","from":"2026-11-30"}]},{"id":"chess","later":[{"id":"chess.banner.crest","from":"2026-11-30"},{"id":"chess.insignia.heart","from":"soon"}]}]}""";
+            transport.OnSend = (req, _) =>
+            {
+                if (req.RequestUri!.AbsolutePath == "/v2/shop/state")
+                    return Task.FromResult(new HttpResponseMessage(shopStatus) { Content = new StringContent(shopBody) });
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") });
+            };
+
+            var w = GameWindow.Launch(GameWindow.PbpId)!;
+            w.PbpOsAnimations = () => Task.FromResult(true);
+            var frames = new List<JObject>();
+            w.Posted += json => frames.Add(JObject.Parse(json));
+
+            // 1. Page ready pulls /v2/shop/state with caps=chess2 and posts pbp:stock with chess rows only.
+            w.HandleMessage("{\"type\":\"ready\"}");
+            FinishEquip(w.PbpStockPending);
+            Assert.Contains(transport.Calls, c => c.Method == "GET" && c.Path == "/v2/shop/state?unified_id=u-stock&caps=chess2" && c.Token == "stock-token");
+            var first = frames.Last(f => (string?)f["type"] == PbpLookRules.StockType);
+            var later = Assert.IsType<JArray>(first["later"]);
+            Assert.Single(later);
+            Assert.Equal("chess.banner.crest", (string?)later[0]["id"]);
+            Assert.Equal("2026-11-30", (string?)later[0]["from"]);
+
+            // 2. Closing the Prize Counter pulls stock again even inside the 10-minute ownership cooldown.
+            shopBody = """{"ok":true,"tabs":[{"id":"chess","later":[]}]}""";
+            frames.Clear();
+            var stockCallsBefore = transport.Calls.Count(c => c.Path == "/v2/shop/state?unified_id=u-stock&caps=chess2");
+            w.HandleMessage("{\"type\":\"open-prize-counter\",\"tab\":\"chess\"}");
+            var counter = GameWindow.OpenForTests(GameWindow.PrizeCounterId)!;
+            Assert.NotNull(counter);
+            counter.CloseFor("back");
+            FinishEquip(w.PbpStockPending);
+            Assert.Equal(stockCallsBefore + 1, transport.Calls.Count(c => c.Path == "/v2/shop/state?unified_id=u-stock&caps=chess2"));
+            Assert.Empty((JArray)frames.Last(f => (string?)f["type"] == PbpLookRules.StockType)["later"]!);
+
+            // 3. HTTP failure or invalid JSON says nothing: no pbp:stock frame, no crash.
+            foreach (var (st, body) in new[] { (HttpStatusCode.InternalServerError, "{}"), (HttpStatusCode.OK, "{not json") })
+            {
+                shopStatus = st;
+                shopBody = body;
+                frames.Clear();
+                w.HandleMessage("{\"type\":\"open-prize-counter\",\"tab\":\"chess\"}");
+                GameWindow.OpenForTests(GameWindow.PrizeCounterId)!.CloseFor("back");
+                FinishEquip(w.PbpStockPending);
+                Assert.DoesNotContain(frames, f => (string?)f["type"] == PbpLookRules.StockType);
+            }
+
+            // 4. Signed out: no stock request and no pbp:stock frame.
+            CoreSettings.Current.UnifiedId = CoreAccount.UnifiedUserId = null;
+            frames.Clear();
+            var beforeSignedOut = transport.Calls.Count(c => c.Path.Contains("caps=chess2", StringComparison.Ordinal));
+            w.HandleMessage("{\"type\":\"open-prize-counter\",\"tab\":\"chess\"}");
+            GameWindow.OpenForTests(GameWindow.PrizeCounterId)!.CloseFor("back");
+            FinishEquip(w.PbpStockPending);
+            Assert.Equal(beforeSignedOut, transport.Calls.Count(c => c.Path.Contains("caps=chess2", StringComparison.Ordinal)));
+            Assert.DoesNotContain(frames, f => (string?)f["type"] == PbpLookRules.StockType);
+        }
+        finally
+        {
+            GameWindow.CloseAllForPanic();
+            PrizeOwnership.ResetHeld();
+            (GameWindow.PbpHttpClient, GameWindow.PbpServerBase, GameWindow.CounterHttp, GameWindow.CounterServerBase,
+                CoreAccount.UnifiedUserId, CoreSecrets.RetrieveProvider) = old;
+        }
+    });
 }

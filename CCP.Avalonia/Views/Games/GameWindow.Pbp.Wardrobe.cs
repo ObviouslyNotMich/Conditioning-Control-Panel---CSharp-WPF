@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.PieceByPiece;
+using ConditioningControlPanel.Services.PrizeCounter;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Serilog;
@@ -18,6 +19,7 @@ internal sealed partial class GameWindow
     private readonly CancellationTokenSource _pbpEquipLifetime = new();
     private readonly SemaphoreSlim _pbpEquipWrites = new(1, 1);
     internal Task PbpEquipPending { get; private set; } = Task.CompletedTask;
+    internal Task PbpStockPending { get; private set; } = Task.CompletedTask;
     private CancellationTokenSource? _pbpOwnershipLifetime;
     private DateTime _pbpOwnershipDue;
     internal Task PbpOwnershipPending { get; private set; } = Task.CompletedTask;
@@ -82,6 +84,30 @@ internal sealed partial class GameWindow
         var grants = PbpChessGrants();
         Post(PbpLookRules.OwnedFrame(grants));
         Post(PbpLookRules.LookFrame(PbpLookRules.Clamp(PbpLookRules.Read(CoreSettings.Current.ChessLook).Look, grants)));
+    }
+    /// <summary>WPF PieceByPieceHostService.Wardrobe.cs PullStockAsync: this week's away chess rows and when
+    /// they are back (<see cref="PbpLookRules.StockFrame"/>). Any failure says nothing: the page keeps the plain note.</summary>
+    private async Task PullPbpStock()
+    {
+        var uid = CoreAccount.UnifiedUserId;
+        var token = PbpAuthToken();
+        var url = PbpServerBase()?.TrimEnd('/');
+        if (string.IsNullOrEmpty(uid) || string.IsNullOrEmpty(token) || string.IsNullOrEmpty(url)) return;
+        var ct = _pbpEquipLifetime.Token;
+        try
+        {
+            using var request = PrizeCounterRelay.BuildRequest(PrizeCounterRelay.OpState, (uid, token), null, null, url);
+            using var response = await PbpHttpClient().SendAsync(request, ct).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) { Log.Debug("PieceByPiece: shop state GET {Status}, no stock dates", (int)response.StatusCode); return; }
+            var frame = PbpLookRules.StockFrame(JToken.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false)));
+            await Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (ct.IsCancellationRequested || _closing || !_pbpOpen || CoreAccount.UnifiedUserId != uid) return;
+                try { Post(frame); }
+                catch (Exception ex) { Diag.Swallowed(ex); }
+            });
+        }
+        catch (Exception ex) { Log.Debug("PieceByPiece: stock pull failed: {E}", ex.Message); }
     }
     private void PickPbpLook(JObject message)
     {

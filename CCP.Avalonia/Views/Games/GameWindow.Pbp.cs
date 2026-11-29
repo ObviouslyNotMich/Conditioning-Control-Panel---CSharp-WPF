@@ -225,6 +225,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _pbpCounterHooked = false;
             if (!_pbpOpen || _closing) return;
             PostPbpWardrobe();
+            PbpStockPending = PullPbpStock();
             if (PbpLookRules.CounterHandsFocusBack(reason)) { Activate(); Web.FocusPage(); }
         }
 
@@ -278,9 +279,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             PostPbpFriendIntent();
             _pbpIdentityPosted = true;
             PostLobbyIntent();
-            // WPF PieceByPieceHostService.cs:294-297: the friend intent, then the wardrobe and the synced copy.
+            // WPF PieceByPieceHostService.cs:298-301: the wardrobe, synced look and stock return dates.
             PostPbpWardrobe();
             PbpEquipPending = PullPbpEquip();
+            PbpStockPending = PullPbpStock();
             RefreshPbpOwnership();
         }
 
