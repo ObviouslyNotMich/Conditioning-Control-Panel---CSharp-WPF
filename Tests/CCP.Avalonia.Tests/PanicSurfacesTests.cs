@@ -242,6 +242,7 @@ public sealed class PanicSurfacesTests
         "launcher-lobby-claim",
         "event-fx",
         "perfect-week-bonus",
+        "daily-streak-bonus",
         "brain-drain-audio",
         "undertow",
         "roster-personality",

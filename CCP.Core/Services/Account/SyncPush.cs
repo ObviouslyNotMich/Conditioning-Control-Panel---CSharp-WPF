@@ -119,7 +119,12 @@ namespace ConditioningControlPanel.Services
         private Dictionary<string, object>? StatsPayload(AppSettings s)
         {
             if ((_knownProgress & SyncBody.Field.Stats) == 0 || StatsEngine?.Invoke()?.Progress is not { } progress) return null;
-            try { return SyncStats.Build(s, progress, StatsQuests?.Invoke()?.Progress, StatsDayLog?.Invoke()?.BuildWirePayload(400)); }
+            try
+            {
+                var dayLog = StatsDayLog?.Invoke();
+                dayLog?.Flush();
+                return SyncStats.Build(s, progress, StatsQuests?.Invoke()?.Progress, dayLog?.BuildWirePayload(400));
+            }
             catch (Exception ex) { Log.Debug("V2 Sync: stats payload skipped: {Error}", ex.Message); return null; }
         }
 

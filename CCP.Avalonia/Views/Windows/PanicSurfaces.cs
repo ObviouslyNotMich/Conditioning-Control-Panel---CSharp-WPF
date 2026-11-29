@@ -99,6 +99,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             new("browser-discovery", sh => sh?.Named<Tabs.SettingsTabView>("SettingsTab")?.StopBrowserDiscoveryForPanic()),
             new("settings-palette", _ => SettingsPaletteWindow.CloseIfOpen()),
             new("perfect-week-bonus", _ => App.StopPerfectWeekBonus()), // WPF SkillTreeService.cs:535-563; close every new popup on panic.
+            new("daily-streak-bonus", _ => Platform.LoginStreakHead.StopBonusPopups()), // WPF SkillTreeService.cs:420-451; cancel queued or open daily streak popups on panic.
             // WPF PanicStopEverySurface (:2003): the toys go to zero, bypassing throttles and gates.
             new("keyword-highlights", _ => Overlays.KeywordHighlightOverlay.CloseAll()),
             new("keyword-comments", _ => Platform.KeywordAvatarComment.CancelPending()),

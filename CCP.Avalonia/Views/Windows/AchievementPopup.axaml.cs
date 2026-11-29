@@ -46,8 +46,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <param name="imageName">Achievement.ImageName - the file under Resources/achievements/.</param>
         /// <param name="headerIcon">Optional emoji replacing the trophy.</param>
         /// <param name="headerText">Optional shout replacing "ACHIEVEMENT UNLOCKED!".</param>
+        /// <param name="headerIconKind">Optional Fluent icon replacing the trophy.</param>
         public AchievementPopup(string name, string flavorText, string imageName,
-                                string? headerIcon = null, string? headerText = null)
+                                string? headerIcon = null, string? headerText = null,
+                                IconKind? headerIconKind = null)
         {
             AvaloniaXamlLoader.Load(this);
 
@@ -57,7 +59,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             // Custom header text/icon if provided. The WPF original ran headerIcon through
             // EmojiImage/Twemoji; here it maps through IconMap (fluent icons, CLAUDE.md trap 3).
-            if (headerIcon != null) this.FindControl<IconGlyph>("TxtHeaderIcon")!.Emoji = headerIcon;
+            if (headerIconKind is { } kind) this.FindControl<IconGlyph>("TxtHeaderIcon")!.Kind = kind;
+            else if (headerIcon != null) this.FindControl<IconGlyph>("TxtHeaderIcon")!.Emoji = headerIcon;
             if (headerText != null) this.FindControl<TextBlock>("TxtHeaderText")!.Text = headerText;
 
             LoadAchievementImage(imageName);

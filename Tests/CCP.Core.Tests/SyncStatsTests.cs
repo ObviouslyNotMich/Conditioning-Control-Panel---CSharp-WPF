@@ -151,6 +151,58 @@ public sealed class SyncStatsTests
         }
     }
 
+    // WPF ProfileSyncService.cs:1553: flush recent counter deltas into FeatureDayLog before building stats.
+    [Fact]
+    public async Task StatsPayloadFlushesFeatureDayLogBeforeBuildingWirePayload()
+    {
+        var old = (CoreSettings.ServiceProvider, CoreDispatch.PostProvider, CoreAccount.IsLoggedInProvider);
+        var dir = Path.Combine(Path.GetTempPath(), "ccp-sync-daylog-" + Guid.NewGuid());
+        Directory.CreateDirectory(dir);
+        var service = new SettingsService { SaveDebounceDueTimeMilliseconds = Timeout.Infinite };
+        var queue = new Queue<Action>();
+        var handler = new Wire();
+        var sync = new SyncPush(() => Array.Empty<string>(), () => false, handler);
+        FeatureDayLogService? dayLog = null;
+        try
+        {
+            CoreSettings.ServiceProvider = () => service;
+            CoreAccount.IsLoggedInProvider = () => true;
+            CoreDispatch.PostProvider = queue.Enqueue;
+            var s = service.Current;
+            (s.UnifiedId, s.AuthToken, s.OfflineMode, s.LastConfirmedServerXp) = ("daylog-user", "tok", false, 0);
+            var engine = new AchievementEngine(new AchievementStore(Path.Combine(dir, "achievements.json")));
+            engine.Progress.TotalFlashImages = 10;
+            dayLog = new FeatureDayLogService(() => engine.Progress, Path.Combine(dir, "feature_day_log.json"));
+            sync.StatsEngine = () => engine;
+            sync.StatsDayLog = () => dayLog;
+            var now = DateTime.UtcNow;
+            sync.UtcNow = () => now;
+            sync.MarkLoaded(null);
+
+            handler.Reply = """{"success":true,"user":{"stats":{"total_flashes":10}}}""";
+            Assert.True(await sync.PushAsync("prime"));
+            while (queue.TryDequeue(out var a)) a();
+
+            // Gain flashes after the last tick without waiting for the 60 s timer.
+            engine.Progress.TotalFlashImages = 17;
+            handler.Reply = """{"success":true}""";
+            now += SyncPush.Cooldown + TimeSpan.FromSeconds(1);
+            Assert.True(await sync.PushAsync("after-flashes"));
+
+            var log = Assert.IsType<JArray>(handler.Bodies[1]["stats"]!["feature_day_log"]);
+            var today = Assert.Single(log.OfType<JObject>(), e => (string?)e["d"] == Day(DateTime.Today));
+            Assert.Equal(7, (int)today["fl"]!);
+        }
+        finally
+        {
+            dayLog?.Dispose();
+            sync.Reset();
+            service.SealForReset();
+            (CoreSettings.ServiceProvider, CoreDispatch.PostProvider, CoreAccount.IsLoggedInProvider) = old;
+            Directory.Delete(dir, true);
+        }
+    }
+
     private sealed class Wire : HttpMessageHandler
     {
         internal readonly List<JObject> Bodies = new();

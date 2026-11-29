@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Threading;
+using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
 using Newtonsoft.Json.Linq;
@@ -155,7 +158,7 @@ internal static class LoginStreakHead
         return engine != null && Rollover(engine, CoreSettings.Current, today);
     }
 
-    internal static void ClearProfile() { ProfileGeneration++; _loadedId = null; _loadedStats = null; }
+    internal static void ClearProfile() { ProfileGeneration++; _loadedId = null; _loadedStats = null; StopBonusPopups(); }
 
     /// <summary>App exit: the rollover timer and the quest XP hook go with the profile.</summary>
     internal static void Stop()
@@ -244,15 +247,70 @@ internal static class LoginStreakHead
         if (engine != null) PayPendingBonus(engine);
     }
 
+    // WPF SkillTreeService.cs:400-451: queue the daily streak bonus AchievementPopup on ApplicationIdle,
+    // tracked so panic, logout and exit cancel queued notifications and close open popups.
+    private static int _bonusPopupGeneration;
+    private static int _openBonusPopupCount;
+    private static readonly List<Views.Windows.AchievementPopup> _bonusPopups = new();
+
     private static void PayPendingBonus(AchievementEngine engine)
     {
         var p = engine.Progress;
         if (!p.PendingStreakBonus) return;
         p.PendingStreakBonus = false;
-        var xp = p.ConsecutiveDays switch { <= 0 => 0, <= 3 => 50, <= 6 => 100, <= 13 => 150, <= 29 => 200, _ => 300 };
+        var days = p.ConsecutiveDays;
+        var xp = days switch { <= 0 => 0, <= 3 => 50, <= 6 => 100, <= 13 => 150, <= 29 => 200, _ => 300 };
         if (xp > 0) ProgressionBank.Add(xp, "Other");
         // The cleared bonus flag is saved with the XP, so a crash cannot pay the same day twice.
         engine.Save();
         CoreSettings.SaveImmediate();
+        if (xp > 0) QueueDailyStreakBonus(xp, days);
+    }
+
+    private static void QueueDailyStreakBonus(int xp, int streakDays)
+    {
+        var generation = Volatile.Read(ref _bonusPopupGeneration);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (generation != Volatile.Read(ref _bonusPopupGeneration)
+                || global::Avalonia.Application.Current == null) return;
+            try { ShowDailyStreakBonus(xp, streakDays); }
+            catch (Exception ex) { Serilog.Log.Warning(ex, "Daily streak bonus notification failed"); }
+        }, DispatcherPriority.ApplicationIdle);
+    }
+
+    internal static Views.Windows.AchievementPopup ShowDailyStreakBonus(int xp, int streakDays)
+    {
+        var popup = new Views.Windows.AchievementPopup(
+            Loc.GetF("skill_streak_bonus_name", streakDays),
+            Loc.GetF("skill_streak_bonus_flavor", xp, streakDays),
+            "skills/milestone_rewards.png",
+            headerText: Loc.Get("skill_daily_streak_bonus_header"),
+            headerIconKind: IconKind.Gift);
+        _bonusPopups.Add(popup);
+        Volatile.Write(ref _openBonusPopupCount, _bonusPopups.Count);
+        popup.Closed += (_, _) =>
+        {
+            _bonusPopups.Remove(popup);
+            Volatile.Write(ref _openBonusPopupCount, _bonusPopups.Count);
+        };
+        popup.Show();
+        return popup;
+    }
+
+    internal static void StopBonusPopups()
+    {
+        Interlocked.Increment(ref _bonusPopupGeneration);
+        static void CloseAll()
+        {
+            foreach (var popup in _bonusPopups.ToArray())
+            {
+                try { popup.Close(); } catch { }
+            }
+            _bonusPopups.Clear();
+            Volatile.Write(ref _openBonusPopupCount, 0);
+        }
+        if (Dispatcher.UIThread.CheckAccess()) CloseAll();
+        else if (Volatile.Read(ref _openBonusPopupCount) > 0) Dispatcher.UIThread.Post(CloseAll);
     }
 }
