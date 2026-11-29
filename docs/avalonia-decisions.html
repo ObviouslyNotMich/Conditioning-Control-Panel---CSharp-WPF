@@ -1815,5 +1815,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Why: Avalonia does not have an <code>OwnProfileLook</code> service yet. Parameterizing <code>ShopPreviewBackend.Wire(Action&lt;ShopPreviewBackend&gt;? onEnabled = null)</code> keeps <code>CCP.Core</code> free of WPF's <code>OwnProfileLook</code> while preserving WPF's exact preview overlay via <code>ConditioningControlPanel/App.xaml.cs</code>.</li>
 <li>Follow-up: once <code>OwnProfileLook</code> is ported to Avalonia/Core, pass its preview binding into <code>App.WireShopPreview</code>.</li>
 </ul>
+<h2 id="2026-11-29-prize-counter-rain-wardrobe-seam">2026-11-29: Avalonia Prize Counter Rain Wear fails closed behind a nullable wardrobe seam while RainV2Gate.On is false (pc-1124-76; worker)</h2>
+<ul>
+<li>Decision: <code>GameWindow.RouteWear</code> exposes a nullable <code>CounterOpenRainWardrobe</code> seam (defaulting to <code>null</code>) and refuses <code>rain.*</code> Wear requests whenever <code>!RainV2Gate.On || CounterOpenRainWardrobe == null</code>, matching WPF's behavior while <code>RainV2Gate.On</code> is <code>false</code>.</li>
+<li>Why: Avalonia does not have a <code>RainWardrobeHostService</code> host yet and Rain V2 is gated off (<code>RainV2Gate.Enabled = false</code>, so <code>init.wears</code> omits <code>"rain"</code> and Rain rows are hidden). Desk, chess (including all five <code>chess.finish.*</code>), profile, and Glassroad kart Wear are all wired directly to their Avalonia hosts.</li>
+<li>Follow-up: when the Avalonia Rain wardrobe host lands and <code>RainV2Gate</code> is enabled, wire <code>GameWindow.CounterOpenRainWardrobe</code> to it (with manifest grant-to-key lookup mirroring WPF <code>PrizeCounterHostService.WearKey</code>).</li>
+</ul>
 </body>
 </html>
