@@ -1809,5 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-s20-rows-tabs-scoped-differences">2026-11-29: Tab Readable Rows port keeps MinHeight=&quot;46&quot;, omits leading emojis, and defers unported NatashaFold (s20-rows-tabs; worker)</h2>
+<ul>
+<li>Option row grids set <code>MinHeight=&quot;46&quot;</code> directly (identical to WPF's <code>OptionRow</code> style) so this lane stays decoupled from <code>s20-rows-parts-a</code> and <code>s20-rows-parts-b</code> (no <code>OptionRow</code>, <code>RowComboBoxStyle</code>, or <code>RowFraction</code> references).</li>
+<li>Converted labels keep <code>{loc:StrBare ...}</code> where the key is icon-prefixed and omit raw leading emojis on inline strings (Takeover mantras/countdown, She's Listening mic sensitivity/spoken mantras) because <code>RowLabel</code> already renders an <code>OptionEmblem</code> and <code>IconGuardTests</code> forbids new raw icon emojis.</li>
+<li>On <code>ChasterTabView.axaml</code>, all 4 existing rows from <code>722b4dd854</code> (<code>FlashDodgeRow</code>, <code>SliderDayLimit</code>, <code>SliderBacklogLimit</code>, <code>ChkRelock</code>) are ported; the 5th (<code>NatashaFold</code> trigger weight slider) belongs to unported feature <code>ca1dc0dbbb</code> and will pick up <code>RowLabel</code>/<code>RowValue</code> when that feature lands. On <code>LockdownTabView.axaml</code>, all 10 rows from <code>782ce07b79</code> exist and are ported; 40/50m duration items remain on <code>s19-lockdown-lengths</code>.</li>
+</ul>
 </body>
 </html>
