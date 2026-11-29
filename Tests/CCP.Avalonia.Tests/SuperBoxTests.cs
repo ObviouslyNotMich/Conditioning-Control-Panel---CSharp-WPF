@@ -1,12 +1,17 @@
 using System;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
+using Avalonia.Media;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Controls.Super;
+using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Avalonia.Views.Controls.Studio;
 using ConditioningControlPanel.Avalonia.Views.Features;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -199,6 +204,180 @@ public sealed class SuperBoxTests
             var control = page();
             var box = Assert.Single(control.GetLogicalDescendants().OfType<SuperBox>());
             Assert.Equal(effect, box.Kind);
+        }
+    });
+
+    [Fact]
+    public void SupporterSignSheenArmsOnLoadedAndStopsOnUnloaded()
+    {
+        WithBox(Locked(), premium: false, (box, service, _) =>
+        {
+            service.Current.MotionLevel = MotionLevel.Full;
+            service.Current.PerformanceMode = false;
+            service.Current.AutoPerformanceMode = false;
+            service.Current.GentleVisuals = false;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+
+            Assert.True(box.SheenArmed);
+            Assert.NotNull(box.SheenInterval);
+            Assert.InRange(box.SheenInterval!.Value.TotalSeconds,
+                SuperChromeJuice.SheenMinDelay,
+                SuperChromeJuice.SheenMinDelay + SuperChromeJuice.SheenSpread);
+            Assert.False(box.Sheen.IsVisible);
+            var mask = Assert.IsType<VisualBrush>(box.Sheen.OpacityMask);
+            Assert.Same(box.Sign, mask.Visual);
+
+            // Hiding the box parks the sheen timer; showing it again re-arms.
+            box.IsVisible = false;
+            Assert.False(box.SheenArmed);
+            Assert.False(box.SheenSweeping);
+            box.IsVisible = true;
+            Assert.True(box.SheenArmed);
+
+            // Unloading tears down both the scheduling timer and any active sweep.
+            box.OnSheenTick();
+            Assert.True(box.SheenSweeping);
+            var window = Assert.IsType<Window>(box.Parent);
+            window.Content = null;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(box.SheenArmed);
+            Assert.False(box.SheenSweeping);
+            Assert.False(box.Sheen.IsVisible);
+            Assert.DoesNotContain(BeatLoop.Running, loop => ReferenceEquals(loop.Owner, box.Sheen));
+        });
+
+        // A supporter account hides the sign, so no sheen timer runs and ticks are ignored.
+        WithBox(SuperEffect.Scrawl, premium: true, (box, service, _) =>
+        {
+            service.Current.MotionLevel = MotionLevel.Full;
+            service.Current.PerformanceMode = false;
+            service.Current.AutoPerformanceMode = false;
+            service.Current.GentleVisuals = false;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+
+            Assert.False(box.SheenArmed);
+            box.OnSheenTick();
+            Assert.False(box.SheenSweeping);
+            Assert.False(box.Sheen.IsVisible);
+        });
+    }
+
+    [Fact]
+    public void SupporterSignSheenRespectsMotionAndAmbientGates() => WithBox(Locked(), premium: false, (box, service, _) =>
+    {
+        var oldTime = BeatLoop.Time;
+        var time = new SteppedTime();
+        BeatLoop.Time = time;
+        try
+        {
+            service.Current.AutoPerformanceMode = false;
+            service.Current.GentleVisuals = false;
+
+            // MotionLevel.Off blocks arming and sweep.
+            service.Current.MotionLevel = MotionLevel.Off;
+            service.Current.PerformanceMode = false;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.Equal(MotionLevel.Off, AmbientFxCanvas.Env.Level);
+            Assert.False(box.SheenArmed);
+            box.OnSheenTick();
+            box.PlaySheen();
+            Assert.False(box.SheenSweeping);
+            Assert.False(box.Sheen.IsVisible);
+
+            // Reduced motion disables AllowAmbientLoops -> blocked.
+            service.Current.MotionLevel = MotionLevel.Reduced;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.False(AmbientFxCanvas.Env.AllowAmbientLoops);
+            Assert.False(box.SheenArmed);
+            box.OnSheenTick();
+            Assert.False(box.SheenSweeping);
+            Assert.False(box.Sheen.IsVisible);
+
+            // Full motion with PerformanceMode disables AllowAmbientLoops -> blocked.
+            service.Current.MotionLevel = MotionLevel.Full;
+            service.Current.PerformanceMode = true;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.False(AmbientFxCanvas.Env.AllowAmbientLoops);
+            Assert.False(box.SheenArmed);
+            box.OnSheenTick();
+            Assert.False(box.SheenSweeping);
+            Assert.False(box.Sheen.IsVisible);
+
+            // Full motion + AllowAmbientLoops -> arms and sweeps on tick.
+            service.Current.PerformanceMode = false;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.True(AmbientFxCanvas.Env.AllowAmbientLoops);
+            Assert.True(box.SheenArmed);
+            box.OnSheenTick();
+            Assert.True(box.SheenSweeping);
+            Assert.True(box.Sheen.IsVisible);
+
+            // Dropping to MotionLevel.Off mid-sweep cancels the sweep immediately.
+            service.Current.MotionLevel = MotionLevel.Off;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+            Assert.False(box.SheenArmed);
+            Assert.False(box.SheenSweeping);
+            Assert.False(box.Sheen.IsVisible);
+        }
+        finally
+        {
+            BeatLoop.Time = oldTime;
+        }
+    });
+
+    [Fact]
+    public void SupporterSignSheenSweepsAcrossSignAndCleansUpAfterDuration() => WithBox(Locked(), premium: false, (box, service, _) =>
+    {
+        var oldTime = BeatLoop.Time;
+        var time = new SteppedTime();
+        BeatLoop.Time = time;
+        try
+        {
+            service.Current.MotionLevel = MotionLevel.Full;
+            service.Current.PerformanceMode = false;
+            service.Current.AutoPerformanceMode = false;
+            service.Current.GentleVisuals = false;
+            AmbientFxCanvas.Env.RaiseMotionGateChanged();
+
+            // Offscreen before layout: safe no-op.
+            var offscreen = new SuperBox { Kind = SuperEffect.LightsDown };
+            offscreen.PlaySheen();
+            Assert.False(offscreen.SheenSweeping);
+            Assert.False(offscreen.Sheen.IsVisible);
+
+            // Shown sign has non-zero bounds; tick starts the sweep masked to the sign.
+            Assert.True(box.Sign.Bounds.Width > 0 && box.Sign.Bounds.Height > 0);
+            box.OnSheenTick();
+            Assert.True(box.SheenSweeping);
+            Assert.True(box.Sheen.IsVisible);
+            var mask = Assert.IsType<VisualBrush>(box.Sheen.OpacityMask);
+            Assert.Equal(new RelativeRect(0, 0, box.Sign.Bounds.Width, box.Sign.Bounds.Height, RelativeUnit.Absolute), mask.SourceRect);
+            Assert.Equal(mask.SourceRect, mask.DestinationRect);
+            var brush = Assert.IsType<LinearGradientBrush>(box.Sheen.Fill);
+            Assert.Equal(SuperChromeJuice.SheenOffset(0) - 0.5, brush.StartPoint.Point.X, 6);
+            Assert.Equal(0, box.Sheen.Opacity, 6);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+            // Halfway through the 900 ms sweep: band centered on the sign at peak opacity.
+            time.Advance(TimeSpan.FromMilliseconds(SuperChromeJuice.SheenMs / 2.0));
+            BeatLoop.StepAll();
+            Assert.True(box.SheenSweeping);
+            Assert.True(box.Sheen.IsVisible);
+            Assert.Equal(0.0, brush.StartPoint.Point.X, 6);
+            Assert.Equal(SuperChromeJuice.SheenPeak, box.Sheen.Opacity, 6);
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+
+            // End of sweep: hidden, opacity reset, BeatLoop cleaned up.
+            time.Advance(TimeSpan.FromMilliseconds(SuperChromeJuice.SheenMs / 2.0));
+            BeatLoop.StepAll();
+            Assert.False(box.SheenSweeping);
+            Assert.False(box.Sheen.IsVisible);
+            Assert.Equal(0, box.Sheen.Opacity, 6);
+            Assert.DoesNotContain(BeatLoop.Running, loop => ReferenceEquals(loop.Owner, box.Sheen));
+        }
+        finally
+        {
+            BeatLoop.Time = oldTime;
         }
     });
 }

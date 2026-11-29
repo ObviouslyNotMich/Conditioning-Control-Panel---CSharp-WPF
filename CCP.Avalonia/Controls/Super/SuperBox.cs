@@ -26,7 +26,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Super;
 /// sign (free accounts), the star (the only control since WPF folded the three-way pick away at
 /// :226), the effect's name with its v2 tag and help, one plain line, the weekly try corner, then
 /// <see cref="Body"/>. LIT when <see cref="SuperAccess.IsUnlocked"/>, DIM otherwise (WPF Paint :319).
-/// Not ported: the sign's ambient sheen (WPF :340-388) and the folded picker.
+/// Includes the supporter sign's ambient sheen (WPF :387-435); folded picker omitted.
 /// </summary>
 public sealed class SuperBox : Border
 {
@@ -49,6 +49,20 @@ public sealed class SuperBox : Border
 
     private readonly Border _v2Tag;
     private readonly Border _signHost = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TierBadge _sign = new() { Tier = 1, MaxWidthOverride = 64, HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly LinearGradientBrush _sheenBrush;
+    private readonly Rectangle _sheen = new() { IsHitTestVisible = false, Opacity = 0, IsVisible = false };
+    private readonly VisualBrush _sheenMask;
+    private DispatcherTimer? _sheenTimer;
+    private Helpers.BeatLoop? _sheenSweep;
+    private IDisposable? _visibilityWatch;
+    private static readonly (double At, double V)[] SheenFadeKeys =
+    {
+        (0.0, 0.0),
+        (0.3, SuperChromeJuice.SheenPeak),
+        (0.7, SuperChromeJuice.SheenPeak),
+        (1.0, 0.0),
+    };
     private readonly TextBlock _title = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = new SolidColorBrush(Gold), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _twist = new() { FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Opacity = 0.7, Foreground = Brushes.White, Margin = new Thickness(0, 1, 0, 0) };
     private readonly Border _stripe = new()
@@ -92,7 +106,32 @@ public sealed class SuperBox : Border
             Margin = new Thickness(8, 0, 0, 0), IsHitTestVisible = false,
             Child = new TextBlock { Text = Loc.Get("badge_v2"), FontSize = 9, FontWeight = FontWeight.Bold, Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xE0, 0x8A)) },
         };
-        _signHost.Child = new TierBadge { Tier = 1, MaxWidthOverride = 64, HorizontalAlignment = HorizontalAlignment.Right };
+        var cream = Color.FromRgb(0xFF, 0xF6, 0xE0);
+        var clear = Color.FromArgb(0, cream.R, cream.G, cream.B);
+        _sheenBrush = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(-1, 0.2, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(0, 0.8, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(clear, 0.38),
+                new GradientStop(cream, 0.5),
+                new GradientStop(clear, 0.62),
+            },
+        };
+        _sheen.Fill = _sheenBrush;
+        _sheenMask = new VisualBrush
+        {
+            Visual = _sign,
+            Stretch = Stretch.None,
+            AlignmentX = AlignmentX.Left,
+            AlignmentY = AlignmentY.Top,
+        };
+        _sheen.OpacityMask = _sheenMask;
+        var signGrid = new Grid { HorizontalAlignment = HorizontalAlignment.Right };
+        signGrid.Children.Add(_sign);
+        signGrid.Children.Add(_sheen);
+        _signHost.Child = signGrid;
         _head.Children.Add(_signHost);
 
         _star = new Button
@@ -128,13 +167,22 @@ public sealed class SuperBox : Border
             SuperAccess.HookBaseEvents();
             SuperAccess.Changed += OnAccessChanged;
             SuperPreview.StateChanged += OnPreviewChanged;
+            AmbientFxCanvas.Env.MotionGateChanged -= SyncSheen;
+            AmbientFxCanvas.Env.MotionGateChanged += SyncSheen;
+            _visibilityWatch?.Dispose();
+            _visibilityWatch = EffectiveVisibility.Watch(this, SyncSheen);
             Refresh();
+            SyncSheen();
         };
         Unloaded += (_, _) =>
         {
             SuperAccess.Changed -= OnAccessChanged;
             SuperPreview.StateChanged -= OnPreviewChanged;
+            AmbientFxCanvas.Env.MotionGateChanged -= SyncSheen;
+            _visibilityWatch?.Dispose();
+            _visibilityWatch = null;
             StopRing();
+            StopSheen();
         };
 
         OnBodyChanged(null);
@@ -160,6 +208,11 @@ public sealed class SuperBox : Border
     internal Button Star => _star;
     internal Panel Corner => _corner;
     internal string? RingText => _corner.Children.Contains(_ring) ? _ringText.Text : null;
+    internal TierBadge Sign => _sign;
+    internal Rectangle Sheen => _sheen;
+    internal bool SheenArmed => _sheenTimer?.IsEnabled == true;
+    internal TimeSpan? SheenInterval => _sheenTimer?.Interval;
+    internal bool SheenSweeping => _sheenSweep?.IsRunning == true;
 
     /// <summary>WPF :268: a locked tier shakes the sign and gets the tier refusal (SuperDoor), others flip.</summary>
     internal void OnStarPressed()
@@ -275,6 +328,7 @@ public sealed class SuperBox : Border
         _starGlyph.Foreground = StarLit ? StarOn : StarOff;
         AutomationProperties.SetName(_star, name);
         _head.IsVisible = !paid;
+        SyncSheen();
         _baseOff.Text = Loc.Get("super_base_off");
         _baseOff.IsVisible = !baseOn && (trying || (unlocked && SuperAccess.IsSwitchedOn(effect)));
 
@@ -352,5 +406,96 @@ public sealed class SuperBox : Border
         double left = SuperPreview.SecondsLeft;
         _ringArc.SweepAngle = 360 * left / SuperPreviewRule.TrySeconds;
         _ringText.Text = Loc.GetF("super_try_left", (int)Math.Ceiling(left));
+    }
+
+    private bool SheenCanRun =>
+        IsLoaded
+        && _head.IsVisible
+        && _sign.IsEffectivelyVisible
+        && SuperChromeJuice.SheenAllowed(AmbientFxCanvas.Env.AllowAmbientLoops, AmbientFxCanvas.Env.Level);
+
+    private void SyncSheen()
+    {
+        if (!SheenCanRun) { StopSheen(); return; }
+        if (_sheenTimer is not { IsEnabled: true }) ArmSheen();
+    }
+
+    /// <summary>Arm the next sheen across the supporter sign, 8-13 s out, phased per box (WPF :388).</summary>
+    private void ArmSheen()
+    {
+        _sheenTimer ??= new DispatcherTimer(DispatcherPriority.Background);
+        _sheenTimer.Stop();
+        _sheenTimer.Tick -= OnSheenTimerTick;
+        _sheenTimer.Tick += OnSheenTimerTick;
+        _sheenTimer.Interval = TimeSpan.FromSeconds(SuperChromeJuice.SheenDelay(Random.Shared.NextDouble()));
+        _sheenTimer.Start();
+    }
+
+    private void OnSheenTimerTick(object? sender, EventArgs e) => OnSheenTick();
+
+    internal void OnSheenTick()
+    {
+        if (!SheenCanRun) { StopSheen(); return; }
+        ArmSheen();
+        PlaySheen();
+    }
+
+    /// <summary>One faint warm band across the sign's own pixels, masked by the sign (WPF :406).</summary>
+    internal void PlaySheen()
+    {
+        StopSheenSweep();
+        if (!_head.IsVisible || !_sign.IsEffectivelyVisible) return;
+        if (!SuperChromeJuice.SheenAllowed(AmbientFxCanvas.Env.AllowAmbientLoops, AmbientFxCanvas.Env.Level)) return;
+        double w = _sign.Bounds.Width, h = _sign.Bounds.Height;
+        if (w <= 0 || h <= 0) return;
+
+        var maskRect = new RelativeRect(0, 0, w, h, RelativeUnit.Absolute);
+        _sheenMask.SourceRect = maskRect;
+        _sheenMask.DestinationRect = maskRect;
+        _sheen.IsVisible = true;
+        double start = SuperChromeJuice.SheenOffset(0) - 0.5;
+        double end = SuperChromeJuice.SheenOffset(1) - 0.5;
+        double duration = SuperChromeJuice.SheenMs / 1000.0;
+        _sheenSweep = new Helpers.BeatLoop(_sheen, seconds =>
+        {
+            if (!_head.IsVisible || !SuperChromeJuice.SheenAllowed(AmbientFxCanvas.Env.AllowAmbientLoops, AmbientFxCanvas.Env.Level))
+            {
+                StopSheenSweep();
+                return;
+            }
+            double progress = Math.Clamp(seconds / duration, 0, 1);
+            double eased = (1 - Math.Cos(Math.PI * progress)) / 2;
+            PaintSheen(start + (end - start) * eased);
+            _sheen.Opacity = Helpers.BeatLoop.Keys(progress, SheenFadeKeys);
+            _sheen.InvalidateVisual();
+            if (progress >= 1) StopSheenSweep();
+        }) { OnParked = StopSheenSweep };
+        _sheenSweep.Start();
+    }
+
+    private void PaintSheen(double shift)
+    {
+        _sheenBrush.StartPoint = new RelativePoint(shift, 0.2, RelativeUnit.Relative);
+        _sheenBrush.EndPoint = new RelativePoint(1 + shift, 0.8, RelativeUnit.Relative);
+    }
+
+    private void StopSheenSweep()
+    {
+        _sheenSweep?.Stop();
+        _sheenSweep = null;
+        _sheen.Opacity = 0;
+        _sheen.IsVisible = false;
+        PaintSheen(-1);
+    }
+
+    private void StopSheen()
+    {
+        if (_sheenTimer != null)
+        {
+            _sheenTimer.Stop();
+            _sheenTimer.Tick -= OnSheenTimerTick;
+            _sheenTimer = null;
+        }
+        StopSheenSweep();
     }
 }
