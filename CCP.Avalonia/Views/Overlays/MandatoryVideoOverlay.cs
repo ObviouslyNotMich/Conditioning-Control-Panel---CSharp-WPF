@@ -73,6 +73,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private readonly List<Surface> _surfaces = new();
         private readonly List<Window> _messages = new();
         private readonly List<Target> _targets = new();
+        private readonly List<(double DueElapsed, List<Target> Targets)> _spawnExpiries = new();
         private readonly List<(List<Target> Targets, AttentionToyButtonBinding Binding)> _toyBatches = new();
         private List<double> _spawnTimes = new();
         private MediaPlayer? _player;
@@ -209,6 +210,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal bool PlaybackActive => _playback != null;
         internal Func<IMandatoryPlayback>? RoutedPlaybackForTests { get; set; }
         internal int LiveTargets => _targets.Count;
+        internal IReadOnlyList<double> SpawnTimes => _spawnTimes;
         internal IEnumerable<Target> GazeTargets => _gracePaused ? Enumerable.Empty<Target>() : _targets.AsEnumerable().Reverse();
         /// <summary>This clip arms the attention checks (never on a floating window).</summary>
         internal bool AttentionArmed => _attention;
@@ -1116,14 +1118,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         private readonly Random _random = new();
 
-        private void SetupAttention()
+        internal void SetupAttention()
         {
             if (!_attention || !Scheduler.IsPlaying || _surfaces.Count == 0) return;
             var s = CoreSettings.Current;
-            var total = MandatoryVideoScheduler.AttentionTargetCount(s.AttentionDensity, s.RandomizeAttentionTargets, _random);
-            _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(total, (_player?.Length ?? 0) / 1000.0, _random);
+            var wanted = MandatoryVideoScheduler.AttentionTargetCount(s.AttentionDensity, s.RandomizeAttentionTargets, _random);
+            var rawDuration = (_playback?.Length ?? _player?.Length ?? 0) / 1000.0;
+            var dur = rawDuration > 0 ? rawDuration : 60;
+            var lifespan = s.AttentionLifespan;
+            _spawnTimes = MandatoryVideoScheduler.AttentionSpawnTimes(wanted, dur, _random, lifespan);
             _lastFrame = null;
-            Log.Information("Attention: {Count} targets over {Duration}s", total, (_player?.Length ?? 0) / 1000);
+            if (_spawnTimes.Count < wanted)
+                Log.Information("Attention: {Planned} of {Wanted} targets fit a {Duration}s clip with a {Lifespan}s lifespan",
+                    _spawnTimes.Count, wanted, (int)dur, lifespan);
+            Log.Information("Attention: {Count} targets over {Duration}s", _spawnTimes.Count, (int)dur);
             NextFrame();
         }
 
@@ -1156,6 +1164,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _spawnTimes.RemoveAt(0);
                 Spawn(elapsed);
             }
+            for (var i = _spawnExpiries.Count - 1; i >= 0; i--)
+                if (elapsed >= _spawnExpiries[i].DueElapsed) _spawnExpiries.RemoveAt(i);
             foreach (var t in _targets.ToList())
             {
                 if (elapsed >= t.Due) { t.Remove(); _targets.Remove(t); continue; }
@@ -1163,6 +1173,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             ReleaseToyBatches();
         }
+
+        /// <summary>WPF EndCurrentVideo (#1736): unanswered spawns still on screen with lifespan left
+        /// when the clip ended were cut short by the end and are not counted as misses.</summary>
+        internal int CutShortCount(double endedElapsed) =>
+            AttentionSchedule.CutShort(
+                _spawnExpiries.Select(s => (s.DueElapsed, !s.Targets.Any(t => _targets.Contains(t)))),
+                endedElapsed);
 
         private void ReleaseToyBatches()
         {
@@ -1196,14 +1213,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 ReleaseToyBatches();
                 Log.Information("ATTENTION: Hit {Hits}/{Spawned}", Scheduler.AttentionHits, Scheduler.AttentionSpawned);
             }
+            var due = elapsed + s.AttentionLifespan;
             foreach (var x in _surfaces)
             {
-                var t = new Target(x.Layer, text, Math.Max(40, s.AttentionSize), elapsed + s.AttentionLifespan, _random);
+                var t = new Target(x.Layer, text, Math.Max(40, s.AttentionSize), due, _random);
                 t.OnHit = () => Hit(t);   // gaze and pointer share the one batch catch
                 t.Root.PointerPressed += (_, e) => { e.Handled = true; t.Hit(); };
                 batch.Add(t);
                 _targets.Add(t);
             }
+            _spawnExpiries.Add((due, batch));
             var binding = AttentionToyButtonBinding.Arm(CoreHaptics.Service,
                 () => batch.Any(t => _targets.Contains(t)),
                 () => Hit(batch.First(t => _targets.Contains(t))));
@@ -1502,6 +1521,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _guard?.Stop();
                 _graceTimer = _guard = null;
                 _spawnTimes.Clear();
+                _spawnExpiries.Clear();
                 _targets.Clear();
                 ReleaseToyBatches();
                 // WPF VideoService.cs:7536-7580, 7731-7787: vmem has no native

@@ -1048,8 +1048,9 @@ public sealed class MandatoryVideoSchedulerTests
     {
         var r = new Random(1);
         var t = MandatoryVideoScheduler.AttentionSpawnTimes(8, 30, r);
-        Assert.Equal(8, t.Count);
+        Assert.NotEmpty(t);
         Assert.True(t[0] >= 3);
+        Assert.True(t[^1] <= ConditioningControlPanel.Services.Video.AttentionSchedule.LatestSpawn(30, 12));
         for (var i = 1; i < t.Count; i++) Assert.True(t[i] - t[i - 1] >= 3 - 1e-9, "3 s apart");
         Assert.Equal(3, MandatoryVideoScheduler.AttentionTargetCount(3, false, r));
         Assert.Equal(1, MandatoryVideoScheduler.AttentionTargetCount(0, false, r));
@@ -1059,6 +1060,8 @@ public sealed class MandatoryVideoSchedulerTests
         Assert.Equal(AttentionVerdict.Fail, MandatoryVideoScheduler.Evaluate(true, 3, 2, 0.5));
         Assert.Equal(AttentionVerdict.Pass, MandatoryVideoScheduler.Evaluate(true, 3, 3, 0.5));
         Assert.Equal(AttentionVerdict.Troll, MandatoryVideoScheduler.Evaluate(true, 3, 3, 0.05));
+        Assert.Equal(AttentionVerdict.Pass, MandatoryVideoScheduler.Evaluate(true, 3, 2, 0.5, cutShort: 1));
+        Assert.Equal(AttentionVerdict.None, MandatoryVideoScheduler.Evaluate(true, 1, 0, 0.5, cutShort: 1));
         Assert.Equal(250, MandatoryVideoScheduler.AttentionPassXp(0));
         Assert.Equal(350, MandatoryVideoScheduler.AttentionPassXp(2));
         Assert.Equal("GOOD\nGIRL", MandatoryVideoScheduler.FormatTriggerText("GOOD GIRL"));
