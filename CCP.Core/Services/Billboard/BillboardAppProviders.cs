@@ -27,6 +27,7 @@ namespace ConditioningControlPanel.Services.Billboard.Providers
         public Action<string> PlayDeeper { get; init; } = _ => { };
         public Action<string> ShowTab { get; init; } = _ => { };
         public Action OpenInvites { get; init; } = () => { };
+        public Action<string> WatchFeatured { get; init; } = _ => { };
     }
 
     /// <summary>Shared plumbing for the adapters. Changed is raised on the caller's thread: each

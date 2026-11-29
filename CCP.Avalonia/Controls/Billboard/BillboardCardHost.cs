@@ -149,11 +149,14 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
         /// <summary>A Theme/Depth.xaml brush (WPF SetResourceReference on the same key).</summary>
         private static IBrush? Depth(string key) => FindRes(key) as IBrush;
 
+        internal event Action? VisibilityChanged;
+
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            _visibilityWatch = EffectiveVisibility.Watch(this, () => { UpdateRunning(); ApplyDirty(); });
+            _visibilityWatch = EffectiveVisibility.Watch(this, () => { UpdateRunning(); ApplyDirty(); VisibilityChanged?.Invoke(); });
             UpdateRunning();
+            VisibilityChanged?.Invoke();
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
@@ -166,6 +169,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Billboard
             PauseHold();
             _sparks.Clear();
             base.OnDetachedFromVisualTree(e);
+            VisibilityChanged?.Invoke();
         }
 
         // ---- the walk (WPF :149-258) -------------------------------------------------------------

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using ConditioningControlPanel.Services.Lobby;
 using ConditioningControlPanel.Services.PieceByPiece;
+using Serilog;
 
 namespace ConditioningControlPanel.Services.Billboard.Providers
 {
@@ -51,16 +51,25 @@ namespace ConditioningControlPanel.Services.Billboard.Providers
     }
 
     /// <summary>FEATURED MATCH, the adapter: reads <see cref="PbpFeaturedFeed"/> (polled only while
-    /// the board is on screen, MainWindow.DashboardBillboard) and watches through the Lobby's door.</summary>
+    /// the board is on screen) and watches through the head's Lobby door.</summary>
     public sealed class FeaturedProvider : BillboardProviderBase
     {
+        private readonly BillboardHead _head;
         private bool _hooked;
+
+        public FeaturedProvider(BillboardHead head) => _head = head;
 
         public override string Id => "featured";
 
         public override IEnumerable<BillboardCardSpec> Current(BillboardContext context) => Safe(() =>
         {
-            if (!_hooked) { PbpFeaturedFeed.Changed += RaiseChanged; _hooked = true; }
+            if (!_hooked)
+            {
+                Action changed = RaiseChanged;
+                PbpFeaturedFeed.Changed += changed;
+                OnDetach(() => PbpFeaturedFeed.Changed -= changed);
+                _hooked = true;
+            }
             var card = FeaturedCards.Decide(PbpFeaturedFeed.Current, Loc);
             return card == null ? Array.Empty<BillboardCardSpec>() : new[] { card };
         });
@@ -69,13 +78,8 @@ namespace ConditioningControlPanel.Services.Billboard.Providers
         public override void Invoke(string actionTarget)
         {
             if (!FeaturedCards.TryParseTarget(actionTarget, out var matchId)) return;
-            try
-            {
-                var gates = MainWindow.CurrentLobbyGates();
-                if (!gates.SignedIn || !gates.CanJoin(LobbyGame.Chess)) { App.MainWindowRef?.OpenUnifiedLoginDialog(); return; }
-                PieceByPieceHostService.HostSpectate(matchId);
-            }
-            catch (Exception ex) { App.Logger?.Warning(ex, "[Billboard] featured watch failed"); }
+            try { _head.WatchFeatured(matchId); }
+            catch (Exception ex) { Log.Warning(ex, "[Billboard] featured watch failed"); }
         }
     }
 }

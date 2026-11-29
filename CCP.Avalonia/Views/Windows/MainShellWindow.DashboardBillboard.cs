@@ -6,6 +6,7 @@
 
 using System;
 using System.Collections.Generic;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Controls.Billboard;
@@ -14,6 +15,8 @@ using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Billboard;
 using ConditioningControlPanel.Services.Billboard.Providers;
 using ConditioningControlPanel.Services.Billboard.Showcase;
+using ConditioningControlPanel.Services.Lobby;
+using ConditioningControlPanel.Services.PieceByPiece;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
@@ -21,6 +24,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     public partial class MainShellWindow
     {
         private BillboardCardHost? _billboardHost;
+        private bool _billboardClosed;
 
         /// <summary>The card host once Home has shown the board (test seam).</summary>
         internal BillboardCardHost? BillboardHost => _billboardHost;
@@ -35,6 +39,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             host.IsVisible = show;
             if (show) EnsureBillboard();
             _billboardHost?.RefreshMotion();
+            SyncFeaturedPoll();
         }
 
         /// <summary>WPF EnsureBillboard: the deck over the saved snoozes, the host in its slot, the
@@ -60,18 +65,41 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             var deck = new BillboardDeck(() => providers, BillboardContextNow, snoozes, SaveBillboardSnoozes);
             var cardHost = new BillboardCardHost(deck);
             cardHost.ActionRequested += RunBillboardAction;
+            cardHost.VisibilityChanged += SyncFeaturedPoll;
+            PropertyChanged += OnWindowStateForFeaturedPoll;
             slot.Children.Clear();
             slot.Children.Add(cardHost);
             _billboardHost = cardHost;
+            SyncFeaturedPoll();
             cardHost.Begin();
         }
 
         private IBillboardProvider[] _billboardProviders = Array.Empty<IBillboardProvider>();
 
+        private void OnWindowStateForFeaturedPoll(object? sender, AvaloniaPropertyChangedEventArgs e)
+        {
+            if (e.Property == WindowStateProperty || e.Property == IsVisibleProperty) SyncFeaturedPoll();
+        }
+
+        /// <summary>WPF MainWindow.DashboardBillboard.cs:93-97: poll only while board is visible and not minimized.</summary>
+        private void SyncFeaturedPoll()
+        {
+            try
+            {
+                bool visible = !_billboardClosed && IsVisible && _billboardHost is { IsEffectivelyVisible: true };
+                PbpFeaturedFeed.SetActive(PbpFeaturedPoll.ShouldRun(visible, WindowState == WindowState.Minimized));
+            }
+            catch (Exception ex) { Log.Debug("Billboard featured poll gate failed: {E}", ex.Message); }
+        }
+
         /// <summary>A set per shell (WPF has one per process): a closed shell unhooks its providers from
         /// the long-lived services (P41/P68) and its art frees its player.</summary>
         private void ReleaseBillboard(object? sender, EventArgs e)
         {
+            _billboardClosed = true;
+            PropertyChanged -= OnWindowStateForFeaturedPoll;
+            if (_billboardHost != null) _billboardHost.VisibilityChanged -= SyncFeaturedPoll;
+            PbpFeaturedFeed.SetActive(false);
             foreach (var p in _billboardProviders) (p as BillboardProviderBase)?.Detach();
             _billboardHost?.ReleaseArt();
         }
@@ -94,15 +122,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 PlayDeeper = path => Shell()?.PlayDeeperLibraryEntry(path),
                 ShowTab = tab => Shell()?.ShowTab(tab),
                 OpenInvites = () => Shell()?.OpenInvitesCard(),
+                WatchFeatured = id => Shell()?.WatchFeaturedMatch(id),
             };
             _ = ShowcaseArt.Value;
             var providers = new IBillboardProvider[]
             {
-                new HouseProvider(), MakeShowcase(), new WaitingProvider(head), new ResumeProvider(head), new EventProvider(head), new TipCardsProvider(),
+                new HouseProvider(), MakeShowcase(), new FeaturedProvider(head), new WaitingProvider(head), new ResumeProvider(head), new EventProvider(head), new TipCardsProvider(),
             };
             foreach (var p in providers)
                 p.Changed += (_, _) => Dispatcher.UIThread.Post(() => Shell()?._billboardHost?.MarkDirty());
             return providers;
+        }
+
+        /// <summary>WPF FeaturedProvider.cs:74-76: signed out (or chess shut) asks to sign in, else spectate.</summary>
+        private void WatchFeaturedMatch(string matchId)
+        {
+            var gates = LobbyGates.From(Platform.FriendsHead.Identity() != null,
+                TierGate.HasPremium, TierGate.RequiresPremium(Loc.Get("tab_remote_control"), "remote").Allowed);
+            if (!gates.SignedIn || !gates.CanJoin(LobbyGame.Chess)) { _ = OpenUnifiedLoginDialog(); return; }
+            Games.GameWindow.OpenChessLobby("spectate", matchId);
         }
 
         /// <summary>WPF ShowcaseArtRegistration.Register, once per process.</summary>

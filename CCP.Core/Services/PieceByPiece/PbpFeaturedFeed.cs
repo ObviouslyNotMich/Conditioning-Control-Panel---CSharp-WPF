@@ -2,7 +2,7 @@ using System;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Windows.Threading;
+using Serilog;
 using ConditioningControlPanel.Services.BackRoom;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -119,42 +119,44 @@ public static class PbpFeaturedFeed
 
     private static readonly HttpClient Http = new() { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
 
-    private static DispatcherTimer? _timer;
+    private static ITimer? _timer;
     private static TimeSpan _interval = PbpFeaturedPoll.Base;
     private static bool _active;
     private static bool _inflight;
+    private static int _gen;
     private static DateTime _lastOkUtc = DateTime.MinValue;
     private static DateTime _lastAskUtc = DateTime.MinValue;
 
     /// <summary>The match the board should show, or <see cref="PbpFeaturedReply.None"/>.</summary>
     public static PbpFeaturedReply Current { get; private set; } = PbpFeaturedReply.None;
 
+    internal static bool IsActive => _active;
+
     public static event Action? Changed;
 
     /// <summary>Seam: one round of the wire. The real GET by default.</summary>
     internal static Func<CancellationToken, Task<(int Status, string? Body)>> Fetch { get; set; } = HttpFetchAsync;
 
-    /// <summary>Starts or stops the poll. UI thread only (the timer is a DispatcherTimer).</summary>
+    internal static TimeProvider Time { get; set; } = TimeProvider.System;
+
+    /// <summary>Starts or stops the poll. UI thread only (ticks hop through <see cref="CoreDispatch"/>).</summary>
     public static void SetActive(bool active)
     {
         if (active == _active) return;
         _active = active;
-        if (!active) { _timer?.Stop(); return; }
+        if (!active) { _timer?.Change(System.Threading.Timeout.InfiniteTimeSpan, System.Threading.Timeout.InfiniteTimeSpan); return; }
 
-        _timer ??= new DispatcherTimer(DispatcherPriority.Normal);
-        _timer.Tick -= OnTick;
-        _timer.Tick += OnTick;
+        _timer ??= Time.CreateTimer(_ => CoreDispatch.Post(OnTick), null, System.Threading.Timeout.InfiniteTimeSpan, System.Threading.Timeout.InfiniteTimeSpan);
         // A quick tab hop does not ask again before the interval is up.
-        var wait = _interval - (DateTime.UtcNow - _lastAskUtc);
-        if (wait <= TimeSpan.Zero) { _timer.Interval = _interval; _ = RoundAsync(); }
-        else _timer.Interval = wait;
-        _timer.Start();
+        var wait = _interval - (Time.GetUtcNow().UtcDateTime - _lastAskUtc);
+        if (wait <= TimeSpan.Zero) { _timer.Change(_interval, _interval); _ = RoundAsync(); }
+        else _timer.Change(wait, _interval);
     }
 
-    private static void OnTick(object? sender, EventArgs e)
+    private static void OnTick()
     {
-        if (!_active) { _timer?.Stop(); return; }
-        if (_timer != null) _timer.Interval = _interval;
+        if (!_active) { _timer?.Change(System.Threading.Timeout.InfiniteTimeSpan, System.Threading.Timeout.InfiniteTimeSpan); return; }
+        _timer?.Change(_interval, _interval);
         _ = RoundAsync();
     }
 
@@ -162,33 +164,38 @@ public static class PbpFeaturedFeed
     {
         if (_inflight) return;
         _inflight = true;
-        _lastAskUtc = DateTime.UtcNow;
+        _lastAskUtc = Time.GetUtcNow().UtcDateTime;
+        int gen = _gen;
         PbpFeaturedOutcome outcome;
         PbpFeaturedReply fresh;
         try
         {
             using var budget = new CancellationTokenSource(Timeout);
-            var (status, body) = await Fetch(budget.Token);
+            var (status, body) = await Fetch(budget.Token).ConfigureAwait(false);
             (outcome, fresh) = PbpFeaturedWire.Parse(status, body);
         }
         catch (Exception ex)
         {
-            App.Logger?.Debug("PbpFeatured: round failed: {E}", ex.Message);
+            Log.Debug("PbpFeatured: round failed: {E}", ex.Message);
             (outcome, fresh) = (PbpFeaturedOutcome.Error, PbpFeaturedReply.None);
         }
-        finally { _inflight = false; }
+        CoreDispatch.Post(() => ApplyRound(gen, outcome, fresh));
+    }
 
-        // The continuation runs on the UI thread (the round started there), so the timer is safe.
-        var now = DateTime.UtcNow;
+    private static void ApplyRound(int gen, PbpFeaturedOutcome outcome, PbpFeaturedReply fresh)
+    {
+        if (gen != _gen) return;
+        _inflight = false;
+        var now = Time.GetUtcNow().UtcDateTime;
         var next = PbpFeaturedPoll.After(Current, outcome, fresh, now - _lastOkUtc);
         if (outcome == PbpFeaturedOutcome.Ok) _lastOkUtc = now;
         _interval = PbpFeaturedPoll.Next(_interval, outcome);
-        if (_timer != null && _timer.IsEnabled) _timer.Interval = _interval;
+        if (_active) _timer?.Change(_interval, _interval);
 
         if (next == Current) return;
         Current = next;
         try { Changed?.Invoke(); }
-        catch (Exception ex) { App.Logger?.Debug("PbpFeatured: Changed handler threw: {E}", ex.Message); }
+        catch (Exception ex) { Log.Debug("PbpFeatured: Changed handler threw: {E}", ex.Message); }
     }
 
     private static async Task<(int, string?)> HttpFetchAsync(CancellationToken ct)
@@ -201,12 +208,17 @@ public static class PbpFeaturedFeed
     /// <summary>Test seam.</summary>
     internal static void ResetForTests()
     {
+        _gen++;
         _active = false;
-        _timer?.Stop();
+        _inflight = false;
+        _timer?.Dispose();
+        _timer = null;
         _interval = PbpFeaturedPoll.Base;
         _lastOkUtc = DateTime.MinValue;
         _lastAskUtc = DateTime.MinValue;
         Current = PbpFeaturedReply.None;
         Changed = null;
+        Fetch = HttpFetchAsync;
+        Time = TimeProvider.System;
     }
 }

@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using ConditioningControlPanel.Services.Lobby;
+using ConditioningControlPanel.Services.PieceByPiece;
 
 namespace ConditioningControlPanel.Services.Billboard.Providers
 {
@@ -16,7 +18,7 @@ namespace ConditioningControlPanel.Services.Billboard.Providers
         public static IReadOnlyList<IBillboardProvider> CreateAll() => new IBillboardProvider[]
         {
             new LiveProvider(),
-            new FeaturedProvider(),
+            new FeaturedProvider(Head),
             new WaitingProvider(Head),
             new ResumeProvider(Head),
             new EventProvider(Head),
@@ -35,6 +37,14 @@ namespace ConditioningControlPanel.Services.Billboard.Providers
             PlayDeeper = path => App.MainWindowRef?.OpenDeeperEnhancementInPlayer(path),
             ShowTab = tab => App.MainWindowRef?.ShowTab(tab),
             OpenInvites = () => App.MainWindowRef?.OpenInvitesCard(),
+            WatchFeatured = WatchFeaturedMatch,
         };
+
+        private static void WatchFeaturedMatch(string matchId)
+        {
+            var gates = MainWindow.CurrentLobbyGates();
+            if (!gates.SignedIn || !gates.CanJoin(LobbyGame.Chess)) { App.MainWindowRef?.OpenUnifiedLoginDialog(); return; }
+            PieceByPieceHostService.HostSpectate(matchId);
+        }
     }
 }

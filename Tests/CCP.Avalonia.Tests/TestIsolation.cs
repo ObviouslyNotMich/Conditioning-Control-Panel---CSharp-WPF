@@ -85,6 +85,8 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             // A real ShowcaseProvider fetches its manifest and clips; a late Changed would put a card in
             // another test's deck (P02/P56). Every shell gets a silent one; the snapshot restores it.
             ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.MakeShowcase = () => SilentShowcase.Instance;
+            ConditioningControlPanel.Services.PieceByPiece.PbpFeaturedFeed.ResetForTests();
+            ConditioningControlPanel.Services.PieceByPiece.PbpFeaturedFeed.Fetch = _ => System.Threading.Tasks.Task.FromResult<(int, string?)>((200, "{\"match\":null}"));
             // P52: no shell arms the real 2 s pending-registration check; PendingRegistrationTests arm it themselves.
             ConditioningControlPanel.Avalonia.Views.Windows.MainShellWindow.PendingRegistrationDelay = null;
             // A shell an earlier test closed ran StopDesktopOverlays(final: true), which refuses every later
@@ -104,6 +106,7 @@ internal sealed class IsolateProcessStateAttribute : BeforeAfterTestAttribute
             // PLAYBOOK P52: a passive card (FeatureIntroPopup, AnnouncementPopup) or any other app
             // window a test left open holds the next test's startup surfaces, so close it first.
             OpenWindows.CloseLeftovers();
+            ConditioningControlPanel.Services.PieceByPiece.PbpFeaturedFeed.ResetForTests();
             ConditioningControlPanel.Avalonia.Platform.StartupLadder.ResetForTests();
             // Panic now arms EMI's panic silence on the shared line engine (WPF EmiDeskService.cs:677-689);
             // left running it holds HoldActive for the next tests and mutes e.g. the Friends drawer cues.
