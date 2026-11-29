@@ -1031,7 +1031,8 @@ public sealed partial class FriendsDrawer : Border
         b.PointerExited += (_, _) =>
         {
             if (hovering) { hovering = false; b.Background = rest; }
-            Move(b, 1, 150);
+            if (b.IsEnabled || (b.RenderTransform is ScaleTransform s && s.GetBaseValue(ScaleTransform.ScaleXProperty).GetValueOrDefault(1d) != 1d))
+                Move(b, 1, 150);
         };
         b.AddHandler(PointerPressedEvent, (_, e) =>
         {

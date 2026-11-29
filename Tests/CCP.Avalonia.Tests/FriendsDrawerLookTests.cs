@@ -287,6 +287,54 @@ public sealed class FriendsDrawerLookTests
         }
     });
 
+    [Fact]
+    public Task ExternalFilledAccentPillsKeepHoverContrastAndSingleLift() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        Init();
+        var settings = CoreSettings.Current;
+        var old = (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe);
+        settings.MotionLevel = MotionLevel.Full;
+        settings.GentleVisuals = false;
+        UiMotionPreference.OsProbe = () => true;
+        UiMotionPreference.CacheStamp = long.MinValue;
+        var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        var card = new ConditioningControlPanel.Avalonia.Views.Controls.Leash.LeashSelfCard();
+        var knock = new ConditioningControlPanel.Avalonia.Views.Overlays.KnockCard();
+        try
+        {
+            var cut = Find<Button>(card, "leash-cut");
+            var cutRest = cut.Background;
+            Assert.Same(FriendsDrawer.Mint, cutRest);
+            Hover(cut, true, pointer, card);
+            Assert.Same(FriendsDrawer.Mint, cut.Background);
+            Assert.Equal(1.02, Assert.IsType<ScaleTransform>(cut.RenderTransform).ScaleX, 6);
+            Hover(cut, false, pointer, card);
+            Assert.Same(cutRest, cut.Background);
+            Assert.Equal(1.0, Assert.IsType<ScaleTransform>(cut.RenderTransform).ScaleX, 6);
+
+            var go = Assert.IsType<Button>(knock.GoButton);
+            var goScale = Assert.IsType<ScaleTransform>(go.RenderTransform);
+            Hover(go, true, pointer, knock);
+            Assert.Same(FriendsDrawer.Mint, go.Background);
+            var transitions = goScale.Transitions;
+            Assert.NotNull(transitions);
+            Hover(go, false, pointer, knock);
+            Hover(go, true, pointer, knock);
+            Assert.Same(goScale, go.RenderTransform);
+            Assert.Same(transitions, goScale.Transitions);
+
+            Hover(knock.NotNowButton, true, pointer, knock);
+            Assert.Same(Brushes.Transparent, knock.NotNowButton.Background);
+            Hover(knock.NotNowButton, false, pointer, knock);
+        }
+        finally
+        {
+            (settings.MotionLevel, settings.GentleVisuals, UiMotionPreference.OsProbe) = old;
+            UiMotionPreference.CacheStamp = long.MinValue;
+        }
+        return Task.CompletedTask;
+    });
+
     private sealed class StepClock
     {
         private const BindingFlags Any = BindingFlags.Public | BindingFlags.NonPublic;
