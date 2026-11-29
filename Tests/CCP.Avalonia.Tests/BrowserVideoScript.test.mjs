@@ -149,59 +149,27 @@ test('a page loaded under a host pause stays paused until resumed', () => {
   assert.equal(plays, 1);
 });
 
+const endPass = (p, sec, first) => { p.video.currentTime = sec; if (first) p.video.played = { length: 1, start: () => 0, end: () => sec }; p.video.onended(); };
+
 test('fillUrls plays planned clips in order until loopUntilMs and posts one ended', () => {
   let plays = 0;
-  const p = page(() => { plays++; return Promise.resolve(); }, true, false,
-    { loopUntilMs: 15000, fillUrls: ['http://localhost/b.mp4', 'http://localhost/c.mp4'] });
-  p.video.duration = 6;
-  p.video.onloadedmetadata();
-  p.video.onplaying();
-  p.video.currentTime = 6;
-  p.video.played = { length: 1, start: () => 0, end: () => 6 };
-  p.video.onended();
-  assert.equal(p.video.src, 'http://localhost/b.mp4');
-  assert.equal(plays, 2);
-  assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
-
-  // Fill clip metadata does not overwrite the first clip's meta; time accumulates playedMs.
-  p.video.duration = 7;
-  p.video.onloadedmetadata();
-  assert.equal(p.messages.filter(m => m.type === 'meta').length, 1);
-  p.video.currentTime = 4;
-  p.video.ontimeupdate();
-  assert.equal(p.messages.at(-1).playedMs, 10000);
-
-  p.video.currentTime = 7;
-  p.video.onended();
-  assert.equal(p.video.src, 'http://localhost/c.mp4');
-  assert.equal(plays, 3);
-  assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
-
-  p.video.currentTime = 5;
-  p.video.onended();
-  assert.equal(p.messages.filter(m => m.type === 'ended').length, 1);
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false, { loopUntilMs: 15000, fillUrls: ['http://localhost/b.mp4', 'http://localhost/c.mp4'] });
+  p.video.duration = 6; p.video.onloadedmetadata(); p.video.onplaying();
+  endPass(p, 6, true);
+  assert.equal(p.video.src, 'http://localhost/b.mp4'); assert.equal(plays, 2); assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+  p.video.duration = 7; p.video.onloadedmetadata(); assert.equal(p.messages.filter(m => m.type === 'meta').length, 1);
+  p.video.currentTime = 4; p.video.ontimeupdate(); assert.equal(p.messages.at(-1).playedMs, 10000);
+  endPass(p, 7);
+  assert.equal(p.video.src, 'http://localhost/c.mp4'); assert.equal(plays, 3); assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+  endPass(p, 5); assert.equal(p.messages.filter(m => m.type === 'ended').length, 1);
 });
 
 test('loopUntilMs with empty fillUrls replays the clip in place until the minimum is reached', () => {
   let plays = 0;
-  const p = page(() => { plays++; return Promise.resolve(); }, true, false,
-    { loopUntilMs: 12000, fillUrls: [] });
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false, { loopUntilMs: 12000, fillUrls: [] });
   p.video.onplaying();
-  p.video.currentTime = 5;
-  p.video.played = { length: 1, start: () => 0, end: () => 5 };
-  p.video.onended();
-  assert.equal(p.video.currentTime, 0);
-  assert.equal(plays, 2);
-  assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
-
-  p.video.currentTime = 5;
-  p.video.onended();
-  assert.equal(p.video.currentTime, 0);
-  assert.equal(plays, 3);
-  assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
-
-  p.video.currentTime = 5;
-  p.video.onended();
-  assert.equal(p.messages.filter(m => m.type === 'ended').length, 1);
+  endPass(p, 5, true); assert.equal(p.video.currentTime, 0); assert.equal(plays, 2); assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+  endPass(p, 5); assert.equal(p.video.currentTime, 0); assert.equal(plays, 3); assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+  endPass(p, 5); assert.equal(p.messages.filter(m => m.type === 'ended').length, 1);
 });
 

@@ -921,6 +921,7 @@ namespace ConditioningControlPanel.Services
         public void RefreshVideosPath()
         {
             _queue = new Queue<string>();
+            _localFillPool = Array.Empty<string>();
             PackVideos?.ResetShuffle();
         }
 

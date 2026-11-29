@@ -1033,13 +1033,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             }
             var animate = Floating && Services.Video.Floating.FloatingSpawnLook.Animates(ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level);
             var revealed = false;
-            foreach (var surface in _surfaces)
-            {
-                if (surface.Reveal == null) continue;
-                var fire = !revealed;
-                revealed = true;
-                surface.Reveal.Present(animate, fire ? StartReveal : null);
-            }
+            foreach (var s in _surfaces.Where(s => s.Reveal != null)) { s.Reveal!.Present(animate, revealed ? null : StartReveal); revealed = true; }
             if (!revealed) StartReveal();
         }
 

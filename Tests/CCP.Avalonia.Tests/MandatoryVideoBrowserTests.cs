@@ -316,6 +316,65 @@ public sealed class MandatoryVideoBrowserTests
         finally { audio.Shutdown(); BrowserVideoSurface.Release(owner); }
     });
 
+    private sealed class SteppedTime : TimeProvider, System.Threading.ITimer
+    {
+        private DateTimeOffset _now = new(2026, 11, 29, 0, 0, 0, TimeSpan.Zero);
+        public void Advance(TimeSpan d) => _now += d;
+        public override DateTimeOffset GetUtcNow() => _now;
+        public override System.Threading.ITimer CreateTimer(System.Threading.TimerCallback cb, object? s, TimeSpan d, TimeSpan p) => this;
+        public bool Change(TimeSpan d, TimeSpan p) => true;
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    /// <summary>WPF #5091: MandatoryVideoFillShortWithOthers keeps short clips, plans fillUrls + loopUntilMs, loops a solo clip, skips credited clips, and extends safety.</summary>
+    [Fact]
+    public Task Browser_minimum_fill_plans_clips_falls_back_to_loop_and_skips_credited() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        using var rig = new Rig();
+        var o = MandatoryVideoOverlay.Instance;
+        var (oldTime, oldCredit) = (o.Time, o.CreditLookup);
+        var (scripts, clock) = (new List<string>(), new SteppedTime());
+        var clipB = Path.Combine(Path.GetDirectoryName(rig.Clip)!, "b.mp4");
+        var clipC = Path.Combine(Path.GetDirectoryName(rig.Clip)!, "c.mp4");
+        File.Copy(rig.Clip, clipB); File.Copy(rig.Clip, clipC);
+        (rig.Settings.Current.VideoMinDurationSeconds, rig.Settings.Current.MandatoryVideoFillShortWithOthers) = (15, true);
+        BrowserVideoSurface.Create = () => new BrowserVideoSurface(sc => { scripts.Add(sc); return Task.FromResult<string?>("true"); });
+        try
+        {
+            o.Time = clock;
+            string[] pool = [rig.Clip, clipB, clipC];
+            var video = o.Scheduler = CoreEngine.Video = new MandatoryVideoScheduler(o, new SteppedTime(), () => pool)
+                { DurationOf = p => Path.GetFileName(p) switch { "clip.mp4" => 5.0, "b.mp4" => 6.0, "c.mp4" => 7.0, _ => null } };
+            async Task<string> Boot(bool guard)
+            {
+                Assert.True(video.Trigger(strictOverride: false, path: rig.Clip));
+                o.Show(rig.Clip, strict: false);
+                var page = Assert.IsType<MandatoryVideoOverlay.BrowserPlayback>(o.Browser).Views[0];
+                page.View.OnNavigationCompleted(new Uri("about:blank"));
+                await Task.Delay(15); Dispatcher.UIThread.RunJobs();
+                if (guard) { Send(page, new { type = "playing" }); Send(page, new { type = "meta", durationMs = 5000 }); o.GuardTick(); clock.Advance(TimeSpan.FromSeconds(12)); o.PlayedSkew = 12; o.GuardTick(); Assert.True(video.IsPlaying); }
+                return scripts.Last(sc => sc.StartsWith("(function(c)"));
+            }
+            Assert.True(video.Trigger(strictOverride: false)); video.ForceCleanup();
+            var boot = await Boot(guard: true);
+            Assert.Contains("\"loopUntilMs\":15000", boot);
+            Assert.True(boot.Contains(BrowserVideoSurface.Map(clipB)!) || boot.Contains(BrowserVideoSurface.Map(clipC)!));
+            video.ForceCleanup();
+
+            pool = [rig.Clip]; video.RefreshVideosPath(); scripts.Clear();
+            boot = await Boot(guard: true);
+            Assert.Contains("\"loopUntilMs\":15000", boot); Assert.Contains("\"fillUrls\":[]", boot);
+            video.ForceCleanup();
+
+            scripts.Clear();
+            o.CreditLookup = _ => new ConditioningControlPanel.Services.Fyp.Online.ScrolllerCacheMeta("clip", "credited_sub");
+            boot = await Boot(guard: false);
+            Assert.Contains("\"loopUntilMs\":0", boot); Assert.Contains("\"fillUrls\":[]", boot);
+        }
+        finally { o.Scheduler.ForceCleanup(); o.Time = oldTime; o.CreditLookup = oldCredit; }
+    });
+
     private static void Send(BrowserVideoSurface page, object message)
     {
         var json = JsonSerializer.SerializeToElement(message);

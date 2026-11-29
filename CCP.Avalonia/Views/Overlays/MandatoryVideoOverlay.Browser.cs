@@ -31,69 +31,43 @@ internal sealed partial class MandatoryVideoOverlay
     internal BrowserPlayback? Browser => _browser;
     internal IReadOnlyList<Window> ControlHosts => _controlHosts;
 
-    /// <summary>WPF VideoService.cs:6689-6691: total run length the safety deadline and overran guard allow for.</summary>
     private double EffectiveLengthSeconds(double clipSeconds) => clipSeconds <= 0 ? 0
-        : _fillSeconds > 0 ? clipSeconds + _fillSeconds
-        : VideoMinLoop.SafetySeconds(clipSeconds, _loopPasses);
+        : _fillSeconds > 0 ? clipSeconds + _fillSeconds : VideoMinLoop.SafetySeconds(clipSeconds, _loopPasses);
+    private void ResetBrowserMinFill() => (_browserLoopUntilMs, _fillSeconds, _loopPasses) = (0, 0, 1);
+    private bool HasCredit(string path) => ScrolllerCreditRules.IsScrolllerMedia(path) || ScrolllerCreditRules.LinkFor(CreditLookup(path)?.Sub) != null;
+    private static bool ClipHasEnhancement(string path) { try { return Services.Deeper.EnhancementResolver.ResolveForLocalMedia(path).Found; } catch { return true; } }
 
-    private void ResetBrowserMinFill()
-    {
-        _browserLoopUntilMs = 0;
-        _fillSeconds = 0;
-        _loopPasses = 1;
-    }
-
-    private bool HasCredit(string path) =>
-        ScrolllerCreditRules.IsScrolllerMedia(path) || ScrolllerCreditRules.LinkFor(CreditLookup(path)?.Sub) != null;
-
-    /// <summary>WPF VideoService.cs:6853: a failed enhancement probe counts as yes (play it plain).</summary>
-    private static bool ClipHasEnhancement(string path)
-    {
-        try { return Services.Deeper.EnhancementResolver.ResolveForLocalMedia(path).Found; }
-        catch { return true; }
-    }
-
-    /// <summary>WPF VideoService.cs:6842: loop/fill applies to full-screen uncredited, unenhanced, non-segment clips.</summary>
     private bool LoopShortClipApplies(string? path)
     {
         var s = CoreSettings.Current;
-        if (!(s.MandatoryVideoLoopShortClips || s.MandatoryVideoFillShortWithOthers)
-            || s.VideoMinDurationSeconds <= 0 || string.IsNullOrEmpty(path)) return false;
-        var enhanced = s.VideoEnhanceIfPossible && ClipHasEnhancement(path);
-        var credited = HasCredit(_source) || HasCredit(path);
-        return VideoMinLoop.Applies(true, s.VideoMinDurationSeconds, Floating, Scheduler.RandomSegmentSeconds > 0, enhanced, credited);
+        return (s.MandatoryVideoLoopShortClips || s.MandatoryVideoFillShortWithOthers) && s.VideoMinDurationSeconds > 0 && !string.IsNullOrEmpty(path)
+            && VideoMinLoop.Applies(true, s.VideoMinDurationSeconds, Floating, Scheduler.RandomSegmentSeconds > 0,
+                s.VideoEnhanceIfPossible && ClipHasEnhancement(path), HasCredit(_source) || HasCredit(path));
     }
 
-    private const int FillCandidateProbe = 48;
-
     /// <summary>WPF VideoService.Browser.cs:564-592: plan follow-up clips from the local pool with known durations.</summary>
-    private List<(string Path, long Ms)> PlanFillClips(string path)
+    private List<(string Url, long Ms)> PlanFillClips(string path)
     {
         var s = CoreSettings.Current;
-        var durationOf = Scheduler.DurationOf;
-        if (durationOf == null) return new List<(string Path, long Ms)>();
+        if (Scheduler.DurationOf is not { } durationOf) return new();
         var candidates = new List<(string Path, long Ms)>();
+        var urls = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         try
         {
             foreach (var f in Scheduler.LocalFillPool.OrderBy(_ => _random.Next()))
             {
-                if (candidates.Count >= FillCandidateProbe) break;
-                if (string.Equals(f, path, StringComparison.OrdinalIgnoreCase)) continue;
-                var sec = durationOf(f);
-                if (sec is not > 0) continue;
-                if (!System.IO.File.Exists(f) || BrowserVideoSurface.Map(f) == null) continue;
-                if (HasCredit(f)) continue;
-                if (s.VideoEnhanceIfPossible && ClipHasEnhancement(f)) continue;
-                candidates.Add((f, (long)Math.Round(sec.Value * 1000)));
+                if (candidates.Count >= 48) break;
+                if (string.Equals(f, path, StringComparison.OrdinalIgnoreCase) || durationOf(f) is not { } sec || sec <= 0
+                    || !System.IO.File.Exists(f) || BrowserVideoSurface.Map(f) is not { } mapped
+                    || HasCredit(f) || (s.VideoEnhanceIfPossible && ClipHasEnhancement(f))) continue;
+                urls[f] = mapped;
+                candidates.Add((f, (long)Math.Round(sec * 1000)));
             }
         }
-        catch (Exception ex)
-        {
-            Log.Debug("VideoService: fill the minimum candidate probe failed - {Error}", ex.Message);
-            return new List<(string Path, long Ms)>();
-        }
-        var firstMs = (long)Math.Round((durationOf(path) ?? 0) * 1000);
-        return VideoMinFill.Plan(path, firstMs, s.VideoMinDurationSeconds, candidates, _random);
+        catch (Exception ex) { Log.Debug("VideoService: fill the minimum candidate probe failed - {Error}", ex.Message); return new(); }
+        if (BrowserVideoSurface.Map(path) is { } firstUrl) urls[path] = firstUrl;
+        return VideoMinFill.Plan(path, (long)Math.Round((durationOf(path) ?? 0) * 1000), s.VideoMinDurationSeconds, candidates, _random)
+            .Where(p => urls.ContainsKey(p.Path)).Select(p => (urls[p.Path], p.Ms)).ToList();
     }
 
     /// <summary>The native web view paints over everything drawn in its window, so a clip that needs
@@ -116,20 +90,13 @@ internal sealed partial class MandatoryVideoOverlay
             if (url != null) BrowserVideoSurface.StoodDown = true;   // no engine: LibVLC from now on
             return false;
         }
+        ResetBrowserMinFill();
         var keepShort = LoopShortClipApplies(path);
         _browserLoopUntilMs = VideoMinLoop.PageLoopUntilMs(keepShort, CoreSettings.Current.VideoMinDurationSeconds);
         var fillUrls = new List<string>();
-        _fillSeconds = 0;
-        _loopPasses = 1;
         if (keepShort && CoreSettings.Current.MandatoryVideoFillShortWithOthers)
         {
-            foreach (var f in PlanFillClips(path))
-            {
-                var u = BrowserVideoSurface.Map(f.Path);
-                if (u == null) continue;
-                fillUrls.Add(u);
-                _fillSeconds += f.Ms / 1000.0;
-            }
+            foreach (var f in PlanFillClips(path)) { fillUrls.Add(f.Url); _fillSeconds += f.Ms / 1000.0; }
             if (fillUrls.Count > 0) Log.Information("VideoService: short clip - {Count} other clip(s) fill the minimum", fillUrls.Count);
         }
         _playback = _browser = new BrowserPlayback(this, views);

@@ -420,43 +420,24 @@ internal sealed partial class MandatoryVideoOverlay
             if (f.Surface is { } s)
             {
                 _vanishing.Remove(s.Window);
-                s.Video.Source = null;
-                s.Fill.Source = null;
+                s.Video.Source = s.Fill.Source = null;
                 s.Fill.IsVisible = s.Scrim.IsVisible = false;
-                s.Reveal?.Cancel();
-                s.Window.Close();
+                s.Reveal?.Cancel(); s.Window.Close();
             }
-            f.Sink?.Free();
-            f.Sink = null;
-            f.Fill?.Dispose();
-            f.Fill = null;
+            f.Sink?.Free(); f.Sink = null; f.Fill?.Dispose(); f.Fill = null;
         }
         var shouldAnimate = animate && f.Revealed && f.Surface?.Reveal != null && FloatingSpawnLook.Animates(AmbientFxCanvas.Env.Level);
-        if (shouldAnimate)
-        {
-            _vanishing[f.Surface!.Window] = Finish;
-            f.Surface.Reveal!.Vanish(true, Finish);
-        }
+        if (shouldAnimate) { _vanishing[f.Surface!.Window] = Finish; f.Surface.Reveal!.Vanish(true, Finish); }
         else Finish();
         Log.Information("VideoService: floating window closed ({Reason}), {Left} left", reason, FloatingUp);
         if (refocus) ApplyAudioFocus();
-        if (endRun && FloatingUp == 0 && Scheduler.IsPlaying)
-        {
-            _spareVanishing = shouldAnimate;
-            try { Scheduler.End(); }
-            finally { _spareVanishing = false; }
-        }
+        if (endRun && FloatingUp == 0 && Scheduler.IsPlaying) { _spareVanishing = shouldAnimate; try { Scheduler.End(); } finally { _spareVanishing = false; } }
     }
 
     /// <summary>WPF CloseFloatingInstances (:862-890): every joined window goes now. Never throws.</summary>
     private void CloseFloatingInstances(string reason)
     {
-        if (!_spareVanishing)
-            foreach (var finish in _vanishing.Values.ToList())
-            {
-                try { finish(); }
-                catch (Exception ex) { Log.Debug("VideoService: floating vanish close failed - {Error}", ex.Message); }
-            }
+        if (!_spareVanishing) foreach (var finish in _vanishing.Values.ToList()) try { finish(); } catch (Exception ex) { Log.Debug("VideoService: floating vanish close failed - {Error}", ex.Message); }
         foreach (var f in _floaters.ToList())
         {
             try { CloseInstance(f, reason, endRun: false, refocus: false); }

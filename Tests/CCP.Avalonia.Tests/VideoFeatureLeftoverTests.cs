@@ -16,6 +16,7 @@ using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Views.Dialogs;
 using ConditioningControlPanel.Avalonia.Views.Features;
+using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
 using Xunit;
 
@@ -137,11 +138,69 @@ public sealed class VideoFeatureLeftoverTests
         => (typeof(CoreMods).GetField(nameof(CoreMods.ModChanged), BindingFlags.Static | BindingFlags.NonPublic)!
             .GetValue(null) as Delegate)?.GetInvocationList().Length ?? 0;
 
+    private sealed class StillTime : TimeProvider, System.Threading.ITimer
+    {
+        public override System.Threading.ITimer CreateTimer(System.Threading.TimerCallback cb, object? s, TimeSpan d, TimeSpan p) => this;
+        public bool Change(TimeSpan d, TimeSpan p) => true;
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    /// <summary>WPF Features/VideoFeatureControl.xaml.cs:511-560: Test prompts and force-resets stuck video and
+    /// busy interactions (WebVideo, queued quiz), while never closing a strict LockCard.</summary>
+    [Fact]
+    public Task Test_button_prompts_and_resets_stuck_video_or_busy_interaction_without_closing_strict_lock_card() =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            EnsureApp();
+            var old = CoreEngine.Video;
+            var host = new Host();
+            var scheduler = CoreEngine.Video = new MandatoryVideoScheduler(host, new StillTime(), () => new[] { "/v/test.mp4" }) { DeferTrigger = LockCardWindow.DeferVideo };
+            var card = new VideoFeatureControl();
+            var owner = new Window { Content = card };
+            owner.Show();
+            static void Click(Control c, string n) { c.FindControl<Button>(n)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Dispatcher.UIThread.RunJobs(); }
+            try
+            {
+                LockCardWindow.EndWebVideo(); LockCardWindow.BeginWebVideoTakeover();
+                Click(card, "BtnTestVideo");
+                var dialog = Assert.Single(owner.OwnedWindows.OfType<MessageDialog>());
+                Assert.Equal("Please Wait", dialog.Title); Assert.Contains("WebVideo", dialog.FindControl<TextBlock>("TxtMessage")!.Text);
+                Click(dialog, "BtnCancel"); await card.TestVideoRun;
+                Assert.True(LockCardWindow.WebVideoClaimed && !scheduler.IsPlaying);
+
+                Click(card, "BtnTestVideo"); Click(Assert.Single(owner.OwnedWindows.OfType<MessageDialog>()), "BtnOk"); await card.TestVideoRun;
+                Assert.True(!LockCardWindow.WebVideoClaimed && scheduler.IsPlaying);
+
+                var queuedRan = false;
+                Assert.True(LockCardWindow.DeferQuiz(() => queuedRan = true));
+                Click(card, "BtnTestVideo");
+                dialog = Assert.Single(owner.OwnedWindows.OfType<MessageDialog>());
+                Assert.Equal("Video Playing", dialog.Title);
+                Click(dialog, "BtnOk"); await card.TestVideoRun;
+                Assert.True(host.CloseCount >= 1 && !queuedRan && scheduler.IsPlaying);
+                scheduler.ForceCleanup();
+
+                LockCardWindow.ShowOnAllMonitors("STAY STRICT", repeats: 2, strictMode: true); Dispatcher.UIThread.RunJobs();
+                Click(card, "BtnTestVideo");
+                dialog = Assert.Single(owner.OwnedWindows.OfType<MessageDialog>());
+                Assert.Equal("Please Wait", dialog.Title); Assert.Contains("LockCard", dialog.FindControl<TextBlock>("TxtMessage")!.Text);
+                Click(dialog, "BtnOk"); await card.TestVideoRun;
+                Assert.True(LockCardWindow.IsAnyOpen());
+            }
+            finally
+            {
+                LockCardWindow.ForceCloseAll(); scheduler.ForceCleanup(); LockCardWindow.DropQuiz();
+                LockCardWindow.EndWebVideo(); LockCardWindow.RetryPendingCard(); owner.Close(); CoreEngine.Video = old;
+            }
+        });
+
     private sealed class Host : IMandatoryVideoHost
     {
         public int FloatingLimit => 1; public int FloatingUp => 0;
+        public int CloseCount { get; private set; }
         public void Show(string path, bool strict) { }
-        public double CloseAll() => 0;
+        public double CloseAll() { CloseCount++; return 0; }
         public void ShowMessage(AttentionVerdict verdict, int ms, Action then) => then();
     }
 }

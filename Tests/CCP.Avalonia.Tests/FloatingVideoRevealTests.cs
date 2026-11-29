@@ -109,7 +109,7 @@ public class FloatingVideoRevealTests
     [InlineData(true)]
     public async Task Hidden_clips_never_capture_escape_or_grace_and_both_reveal_paths_enable_them(bool fallback)
     {
-        await AvaloniaTestDispatcher.RunAsync(() =>
+        await AvaloniaTestDispatcher.RunAsync(async () =>
         {
             var (overlay, window, reveal) = FloatingSurface();
             try
@@ -140,6 +140,13 @@ public class FloatingVideoRevealTests
                 Assert.True(overlay.WantsGlobalEscape);
                 (s.PanicKeyEnabled, s.PanicKey) = panic;
                 Assert.Equal(ConditioningControlPanel.Services.GraceDecision.Pause, overlay.EvaluateGraceRequest(true, double.MaxValue));
+                if (ConditioningControlPanel.Services.Video.Floating.FloatingSpawnLook.Animates(ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level))
+                {
+                    Assert.False(overlay.Surfaces[0].Buttons.Row.IsVisible);
+                    for (var end = System.Environment.TickCount64 + 1500; !overlay.Surfaces[0].Buttons.Row.IsVisible && System.Environment.TickCount64 < end; await Task.Delay(15))
+                        global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
                 Assert.True(overlay.Surfaces[0].Buttons.Row.IsVisible);
                 Assert.True(overlay.EffectivePlayerVolume > 0);
                 overlay.CloseAll();
@@ -147,7 +154,6 @@ public class FloatingVideoRevealTests
                 Assert.False(overlay.WantsGlobalEscape);
             }
             finally { reveal.Close(); }
-            return Task.CompletedTask;
         });
     }
 

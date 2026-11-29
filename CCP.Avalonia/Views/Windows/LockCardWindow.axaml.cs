@@ -1243,30 +1243,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         internal static bool InteractionBusy => !_replaying && (OtherInteractionActive || _pending.Count != 0);
 
         internal static string CurrentInteractionName =>
-            IsAnyOpen() ? "LockCard"
-            : PopQuizWindow.IsAnyOpen() ? "PopQuiz"
-            : CoreEngine.BubbleCount?.IsBusy == true ? "BubbleCount"
-            : WebVideoClaimed ? "WebVideo"
+            IsAnyOpen() ? "LockCard" : PopQuizWindow.IsAnyOpen() ? "PopQuiz"
+            : CoreEngine.BubbleCount?.IsBusy == true ? "BubbleCount" : WebVideoClaimed ? "WebVideo"
             : CoreEngine.Video?.IsPlaying == true || Overlays.MandatoryVideoOverlay.Instance.Messages.Count != 0 ? "Video"
-            : _pending.Count > 0 ? _pending.Peek().Type switch
-            {
-                "card" => "LockCard",
-                "quiz" => "PopQuiz",
-                "bubble" => "BubbleCount",
-                "video" => "Video",
-                var other => other,
-            }
+            : _pending.Count > 0 ? _pending.Peek().Type switch { "card" => "LockCard", "quiz" => "PopQuiz", "bubble" => "BubbleCount", "video" => "Video", var other => other }
             : "Interaction";
 
         /// <summary>WPF InteractionQueueService.ForceReset: clear pending queue and non-strict stuck claims; never closes a strict LockCard.</summary>
         internal static void ForceResetInteractionQueue()
         {
-            EndWebVideo();
-            DropPendingCard();
-            CoreEngine.BubbleCount?.ForceCleanup();
-            PopQuizWindow.ForceCloseAll();
-            if (!_allWindows.Any(w => w.IsStrict) && !MainShellWindow.LockdownActive)
-                ForceCloseAll();
+            EndWebVideo(); DropPendingCard(); DropHeld();
+            CoreEngine.BubbleCount?.ForceCleanup(); PopQuizWindow.ForceCloseAll();
+            if (!_allWindows.Any(w => w.IsStrict) && !MainShellWindow.LockdownActive) ForceCloseAll();
         }
         internal static bool DeferQuiz(Action run) => Dispatcher.UIThread.Invoke(() => Defer("quiz", run));
         internal static void DropQuiz() => Dispatcher.UIThread.Invoke(() =>

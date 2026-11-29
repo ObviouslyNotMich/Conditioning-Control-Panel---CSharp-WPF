@@ -68,15 +68,19 @@ public sealed class MandatoryVideoFloatingHostTests
     }
 
     private static Task Run(Action<MandatoryVideoOverlay, List<Decoder>> body, bool together = false, bool keepSound = false) =>
-        AvaloniaTestDispatcher.RunAsync(() =>
+        RunAsync((o, d) => { body(o, d); return Task.CompletedTask; }, together, keepSound);
+
+    private static Task RunAsync(Func<MandatoryVideoOverlay, List<Decoder>, Task> body, bool together = false, bool keepSound = false,
+        ConditioningControlPanel.Models.MotionLevel? motion = null, bool gentle = false) =>
+        AvaloniaTestDispatcher.RunAsync(async () =>
         {
             EnsureApp();
             var s = CoreSettings.Current;
             var saved = (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether, s.MandatoryVideoFloatingKeepSound,
-                s.AudioDuckingEnabled, s.GentleVisuals, s.StrictLockEnabled, s.AttentionChecksEnabled, s.VideoMaxDurationSeconds, s.FlashEnabled);
+                s.AudioDuckingEnabled, s.GentleVisuals, s.StrictLockEnabled, s.AttentionChecksEnabled, s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.FlashEnabled, s.MotionLevel);
             (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether, s.MandatoryVideoFloatingKeepSound,
-                s.AudioDuckingEnabled, s.GentleVisuals, s.StrictLockEnabled, s.AttentionChecksEnabled, s.VideoMaxDurationSeconds, s.FlashEnabled)
-                = (true, 3, together, keepSound, false, false, false, false, 0, false);
+                s.AudioDuckingEnabled, s.GentleVisuals, s.StrictLockEnabled, s.AttentionChecksEnabled, s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.FlashEnabled, s.MotionLevel)
+                = (true, 3, together, keepSound, false, gentle, false, false, 0, false, false, motion ?? s.MotionLevel);
             var decoders = new List<Decoder>();
             var o = new MandatoryVideoOverlay(() => { var d = new Decoder(); decoders.Add(d); return d; });
             o.Scheduler = new MandatoryVideoScheduler(o, new StillTime(), () => new[] { "/v/a.mp4", "/v/b.mp4", "/v/c.mp4", "/v/d.mp4", "/v/e.mp4" });
@@ -85,17 +89,23 @@ public sealed class MandatoryVideoFloatingHostTests
                 // The run's first window: the scheduler accepts, its pre-roll then shows the clip.
                 Assert.True(o.Scheduler.Trigger(userInitiated: false));
                 o.Show("/v/first.mp4", strict: false);
-                body(o, decoders);
+                await body(o, decoders);
             }
             finally
             {
                 o.Scheduler.ForceCleanup();
                 o.CloseAll();
                 (s.MandatoryVideoFloating, s.MandatoryVideoFloatingCount, s.MandatoryVideoFloatingTogether, s.MandatoryVideoFloatingKeepSound,
-                    s.AudioDuckingEnabled, s.GentleVisuals, s.StrictLockEnabled, s.AttentionChecksEnabled, s.VideoMaxDurationSeconds, s.FlashEnabled) = saved;
+                    s.AudioDuckingEnabled, s.GentleVisuals, s.StrictLockEnabled, s.AttentionChecksEnabled, s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.FlashEnabled, s.MotionLevel) = saved;
             }
-            return Task.CompletedTask;
         });
+
+    private static async Task WaitUntil(Func<bool> predicate, int maxMs = 1500)
+    {
+        for (var end = Environment.TickCount64 + maxMs; !predicate() && Environment.TickCount64 < end; await Task.Delay(15))
+            Dispatcher.UIThread.RunJobs();
+        Dispatcher.UIThread.RunJobs();
+    }
 
     [Fact]
     public Task Joined_blur_uses_its_own_frames_and_panic_releases_it() => Run((o, decoders) =>
@@ -664,4 +674,61 @@ public sealed class MandatoryVideoFloatingHostTests
         focus.Selected();
         Assert.Equal(2, track);
     }
+
+    [Fact]
+    public Task Joined_floating_window_animates_reveal_at_full_motion_and_shows_controls_after() =>
+        RunAsync(async (o, _) =>
+        {
+            Assert.True(o.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(o.Floaters);
+            var frame = Assert.IsType<Border>(joined.Window.Content);
+            Assert.True(joined.Window.IsVisible && !joined.Surface.Buttons.Row.IsVisible);
+            var clip = Assert.IsType<global::Avalonia.Media.RectangleGeometry>(frame.Clip);
+            Assert.True(clip.Rect.Width > 0 && clip.Rect.Width < joined.Window.Width);
+            await WaitUntil(() => frame.Clip == null && joined.Surface.Buttons.Row.IsVisible);
+            Assert.True(frame.Clip == null && joined.Surface.Buttons.Row.IsVisible);
+        }, motion: ConditioningControlPanel.Models.MotionLevel.Full);
+
+    [Theory]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Reduced, false)]
+    [InlineData(ConditioningControlPanel.Models.MotionLevel.Full, true)]
+    public Task Floating_reveal_and_close_skip_animation_under_reduced_motion_or_gentle_visuals(
+        ConditioningControlPanel.Models.MotionLevel motion, bool gentle) =>
+        RunAsync(async (o, decoders) =>
+        {
+            Assert.True(o.TryFloatingTrigger(userInitiated: true));
+            var joined = Assert.Single(o.Floaters);
+            Assert.Null(Assert.IsType<Border>(joined.Window.Content).Clip);
+            CoreSettings.Current.VideoMaxDurationSeconds = 1; decoders[1].Time = 2000;
+            await WaitUntil(() => joined.Closed);
+            Assert.True(joined.Closed && !joined.Window.IsVisible);
+        }, motion: motion, gentle: gentle);
+
+    [Fact]
+    public Task Joined_floating_window_animates_natural_close_and_panic_cancels_vanish() =>
+        RunAsync(async (o, decoders) =>
+        {
+            var previousVideo = CoreEngine.Video; CoreEngine.Video = o.Scheduler;
+            try
+            {
+                Assert.True(o.TryFloatingTrigger(userInitiated: true) && o.TryFloatingTrigger(userInitiated: true));
+                var (first, last) = (o.Floaters[0], o.Floaters[1]);
+                var firstFrame = Assert.IsType<Border>(first.Window.Content);
+                await WaitUntil(() => firstFrame.Clip == null && first.Surface.Buttons.Row.IsVisible);
+                CoreSettings.Current.VideoMaxDurationSeconds = 1; decoders[1].Time = 2000;
+                await WaitUntil(() => first.Closed);
+                Assert.True(first.Closed && decoders[1].Stopped && first.Window.IsVisible && !first.Surface.Buttons.Row.IsVisible);
+                Assert.IsType<global::Avalonia.Media.RectangleGeometry>(firstFrame.Clip);
+                await WaitUntil(() => !first.Window.IsVisible); Assert.False(first.Window.IsVisible);
+
+                CoreSettings.Current.VideoMaxDurationSeconds = 0; o.OnNaturalVideoEnd(); Assert.Single(o.Floaters);
+                await WaitUntil(() => Assert.IsType<Border>(last.Window.Content).Clip == null);
+                CoreSettings.Current.VideoMaxDurationSeconds = 1; decoders[2].Time = 2000;
+                await WaitUntil(() => last.Closed);
+                Assert.True(!o.Scheduler.IsPlaying && last.Window.IsVisible);
+                PanicSurfaces.All.Single(x => x.Id == "engine").Stop(null);
+                Assert.False(last.Window.IsVisible);
+            }
+            finally { CoreEngine.Video = previousVideo; }
+        }, motion: ConditioningControlPanel.Models.MotionLevel.Full);
 }
