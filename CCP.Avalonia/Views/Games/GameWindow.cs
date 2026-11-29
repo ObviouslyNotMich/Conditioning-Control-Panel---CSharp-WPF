@@ -68,6 +68,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             [GlassroadId] = new(GlassroadId, "launcher_game_race_title", "glassroad/index.html", GlassroadGate),
             // WPF PrizeCounterHostService.cs:28 StartUrl; no tile, its doors call LaunchPrizeCounter (GameWindow.PrizeCounter.cs).
             [PrizeCounterId] = new(PrizeCounterId, "shop_title", "prizecounter/index.html"),
+            // WPF TcHostService.cs: Terms & Conditioning (7.4.0), gated only on fuzz/index.html on disk (GameWindow.Tc.cs).
+            [TcId] = new(TcId, "launcher_game_tc_title", "fuzz/index.html", TcGate),
         };
 
             RegisterGoon(games);
@@ -144,8 +146,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 else if (live.Spec.Id == JustDropId) live.FocusJustDropPage();
                 else live.Activate();   // the shell's window is never shown
                 if (live.IsRace) live.QueueRaceFocus();
-                // WPF PieceByPieceHostService.cs:165: reopening a live board returns its keyboard too.
-                if (live.Spec.Id == PbpId)
+                // WPF PieceByPieceHostService.cs:165 / TcHostService.cs: reopening a live window returns its keyboard too.
+                if (live.Spec.Id == PbpId || live.IsTc)
                     Dispatcher.UIThread.Post(() => { if (!live._closing) live.Web.FocusPage(); }, DispatcherPriority.Loaded);
                 if (live.IsBreakout && live.Spec.Id != spec.Id)
                 {
@@ -390,6 +392,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             };
             if (spec.Id == GlassroadId) Opened += (_, _) => { if (!_raceCard) OpenGlassroad(); };
             if (spec.Id == PrizeCounterId) WireCounter();
+            if (IsTc) WireTc();
         }
 
         private WebAssetServer? _server;
@@ -398,6 +401,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal void Load(WebAssetServer server, string? room = null)
         {
             if (Spec.Id == JustDropId) { LoadJustDrop(); return; }
+            if (IsTc && TryStartTcDevServer() is { } tcDev) server = tcDev;
             _server = server;
             if (Spec.Id == PbpId) StartPbpLocalProbe();
             if (Spec.Id == "loom") DirectoryForLoom();
@@ -483,6 +487,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             JObject o;
             try { o = JObject.Parse(Unwrap(json)); }
             catch (Exception ex) { Log.Debug("[Game] {Id}: unreadable page message: {E}", Spec.Id, ex.Message); return; }
+            if (IsTc) { HandleTc(o); return; }   // every T&C page frame passes TcFrameGate first
             if (WebHost.HandlePageLog(o, Spec.Id)) return;
             bool handled = false;
             if (Spec.Id == "goon") HandleGoonMessage(o, ref handled);
@@ -671,7 +676,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             lock (Open) all = Open.ToArray();
             foreach (var w in all)
             {
-                try { if (w.IsDtrh) w.CloseDtrhForPanic(); else if (w.IsRace) w.CloseRaceForPanic(); else w.CloseFor(PrizeCounterRules.ClosePanic); }
+                try { if (w.IsDtrh) w.CloseDtrhForPanic(); else if (w.IsRace) w.CloseRaceForPanic(); else if (w.IsTc) w.CloseTcForPanic(); else w.CloseFor(PrizeCounterRules.ClosePanic); }
                 catch (Exception ex) { Log.Warning(ex, "[Game] panic close of {Id} failed", w.Spec.Id); }
             }
         }

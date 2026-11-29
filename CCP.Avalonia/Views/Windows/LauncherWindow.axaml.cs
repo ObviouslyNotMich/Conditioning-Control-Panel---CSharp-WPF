@@ -34,6 +34,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 // Graded Intake (WPF IntakePassService.CanStartIntake); locked still opens the tab's gate.
                 ["intake"] = (() => !(CoreEntitlement.HasLab || CoreEntitlement.IsIntakePassAvailable),
                               panel => panel.ShowTab("gradedintake")),
+                // Terms & Conditioning (WPF 7.4.0): one card for everyone, never locked; edition is read off the account.
+                [Games.GameWindow.TcId] = (() => false, _ => Games.GameWindow.Launch(Games.GameWindow.TcId)),
                 // WPF BreakoutHostService.LaunchDemo: free, no account; Play opens it via LaunchGameWindow.
                 ["breakoutdemo"] = (() => false, _ => Games.GameWindow.Launch("breakoutdemo")),
                 // Declutter 2026-11-15: ONE Breakout card, the full game for whoever holds it and the demo for
@@ -72,9 +74,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF LauncherCatalogue.Find(id)?.Available: a game.* palette row is listed only
         /// when this head can start it (seeded as SettingsPaletteIndex.GameAvailableProvider).</summary>
-        internal static bool CanStartGame(string id) => Destinations.ContainsKey(id);
+        internal static bool CanStartGame(string id) => LauncherCards.FindAny(id) is { } card && Available(card);
 
-        internal static IEnumerable<LauncherCard> VisibleCards => LauncherCards.All.Where(c => Destinations.ContainsKey(c.Id));
+        internal static IEnumerable<LauncherCard> VisibleCards => LauncherCards.All.Where(Available);
 
         /// <summary>Every card this head can open, behind either door (WPF LauncherCatalogue.All.Where(Available)).</summary>
         internal static IEnumerable<LauncherCard> OpenableCards => LauncherCards.Every.Where(Available);

@@ -56,9 +56,12 @@ internal static class TcHostRules
         _ => "full",
     };
 
+    /// <summary>The one origin local/cached media rows come from (<c>ccp.assets</c>).</summary>
+    public const string MediaOrigin = "https://ccp.assets";
+
     /// <summary>
     /// The boot frame. <paramref name="v2Caps"/> comes from <see cref="TcRules.Caps"/>. Pictures go out as
-    /// the device-origin Scrolller cap (<see cref="TcMediaRules.ScrolllerCap"/>, consent = the gate's answer);
+    /// the device-origin Scrolller cap (consent = the gate's answer);
     /// <paramref name="sparkles"/> is true when a claim can be made (signed in); <paramref name="toysConnected"/>
     /// is the toy read at run start (CONTRACT.md 3.1). Words are the Circe recorded bank for every mod (never synthetic speech).
     /// </summary>
@@ -66,12 +69,12 @@ internal static class TcHostRules
         bool picturesOn = false, bool sparkles = false, bool toys = false, bool toysConnected = false)
     {
         var caps = (JObject)v2Caps.DeepClone();
-        caps["scrolller"] = TcMediaRules.ScrolllerCap(picturesOn);
+        caps["scrolller"] = new JObject { ["consent"] = picturesOn, ["origin"] = "device", ["mediaOrigin"] = MediaOrigin, ["clips"] = true };
         caps["sparkles"] = sparkles;
         caps["words"] = new JObject { ["bank"] = "circe" };
         caps["toys"] = toys;
         caps["toysConnected"] = toys && toysConnected;
-        caps["ownMedia"] = TcOwnMediaRules.Cap();   // "Use local files" = the app's own ticked pictures (CONTRACT.md 3.3)
+        caps["ownMedia"] = new JObject { ["library"] = true, ["mediaOrigin"] = MediaOrigin };   // "Use local files" = the app's own ticked pictures (CONTRACT.md 3.3)
         return new JObject
         {
             ["type"] = "init",

@@ -28,12 +28,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             DtrhId => PanicPolicy.KeptEscapePage.Dtrh,
             GlassroadId => PanicPolicy.KeptEscapePage.Glassroad,
             PrizeCounterId => PanicPolicy.KeptEscapePage.Counter,   // its Esc ladder's back (Core PanicPolicy.cs:139)
+            TcId => PanicPolicy.KeptEscapePage.Tc,
             _ => PanicPolicy.KeptEscapePage.None,
         };
 
         /// <summary>WPF IsReady per host: the page said ready and is not on its way out. A booting or
         /// reloading page cannot pause, so it never keeps a press (251b60807, frontGameReady).</summary>
-        internal bool KeptEscapeReady => IsReady && !_closing && !_shellExiting && !_raceExiting && !_dtrhExiting;
+        internal bool KeptEscapeReady => IsReady && !_closing && !_shellExiting && !_raceExiting && !_dtrhExiting && !_tcExiting;
 
         /// <summary>WPF IsInFront: the open Escape-pause game window that is the active window, else null.</summary>
         internal static GameWindow? EscapePauseInFront()

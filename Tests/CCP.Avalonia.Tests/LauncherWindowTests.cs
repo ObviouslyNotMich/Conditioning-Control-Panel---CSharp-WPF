@@ -695,7 +695,7 @@ public sealed class LauncherWindowTests
         // Rabbit Hole game hosts, then the intake tab.
         Assert.Empty(Tiles(launcher));
         Seat(launcher);
-        Assert.Equal(new[] { "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "intake" }, Tiles(launcher));
+        Assert.Equal(new[] { "tc", "breakout", "piecebypiece", "race", "raceclassic", "dtrh", "intake" }, Tiles(launcher));
         var tile = launcher.FindControl<UniformGrid>("GamesGrid")!.Children[^1];
         Assert.Contains(Loc.Get("launcher_game_intake_title"), Texts(tile));
         Assert.Contains(Loc.Get("launcher_play"), Texts(tile));

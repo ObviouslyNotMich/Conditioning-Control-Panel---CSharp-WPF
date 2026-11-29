@@ -171,6 +171,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
         /// <summary>WPF StartPatreonReconnectFromGate: open Account and link Patreon.</summary>
         internal System.Func<System.Threading.Tasks.Task>? ReconnectFromGateOverride;
+        internal System.Threading.Tasks.Task StartPatreonReconnectFromGate() => ReconnectFromGate();
         private System.Threading.Tasks.Task ReconnectFromGate()
         {
             if (ReconnectFromGateOverride != null) return ReconnectFromGateOverride();
