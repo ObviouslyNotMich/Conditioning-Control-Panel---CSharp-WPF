@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Models;
@@ -35,7 +36,7 @@ public class WorkshopTriggerSettingsTests
             var toggle = cell.FindControl<CheckBox>("ChkTriggerModeCompanion")!;
             var panel = cell.FindControl<StackPanel>("TriggerSettingsPanelCompanion")!;
             var slider = cell.FindControl<Slider>("SliderTriggerIntervalCompanion")!;
-            var label = cell.FindControl<TextBlock>("TxtTriggerIntervalCompanion")!;
+            var label = cell.FindControl<RowValue>("TxtTriggerIntervalCompanion")!;
             Assert.True(toggle.IsChecked);
             Assert.True(panel.IsVisible);
             Assert.Equal(42, slider.Value);

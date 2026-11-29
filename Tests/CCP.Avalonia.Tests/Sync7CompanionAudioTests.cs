@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Views.AvatarTube;
 using ConditioningControlPanel.Avalonia.Views.Controls.Companion.Runtime;
 using ConditioningControlPanel.Avalonia.Views.Windows;
@@ -50,11 +51,11 @@ public sealed class Sync7CompanionAudioTests
             Assert.True(service.HasPendingSave);
             service.SaveImmediate();
             Assert.Equal(91, new SettingsService().Current.CompanionVoiceLevel);
-            Assert.Equal("91", cell.FindControl<TextBlock>("TxtVoiceLevelCompanion")!.Text);
+            Assert.Equal("91", cell.FindControl<RowValue>("TxtVoiceLevelCompanion")!.Text);
             service.Current.CompanionVoiceLevel = 22;
             cell.SyncFromSettings();
             Assert.Equal(22, slider.Value);
-            Assert.Equal("22", cell.FindControl<TextBlock>("TxtVoiceLevelCompanion")!.Text);
+            Assert.Equal("22", cell.FindControl<RowValue>("TxtVoiceLevelCompanion")!.Text);
         }
         finally { CoreSettings.ServiceProvider = provider; }
     });

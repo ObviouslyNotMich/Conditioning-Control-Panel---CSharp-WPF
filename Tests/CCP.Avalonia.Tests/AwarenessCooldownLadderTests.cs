@@ -7,6 +7,7 @@ using Avalonia.Headless;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
+using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using Xunit;
 
@@ -36,18 +37,18 @@ public sealed class AwarenessCooldownLadderTests
 
             var g = view.FindControl<Slider>("SliderAwarenessGlobalCooldown")!;
             Assert.Equal(73, g.Value);                       // the last stop, not clamped to 180
-            Assert.Equal("60:00", view.FindControl<TextBlock>("TxtAwarenessGlobalCooldown")!.Text);
+            Assert.Equal("60:00", view.FindControl<RowValue>("TxtAwarenessGlobalCooldown")!.Text);
             Assert.Equal(3600, s.KeywordGlobalCooldownSeconds);
             // Off the ladder: the label keeps the stored seconds, the slider sits at the nearest stop.
-            Assert.Equal("37s", view.FindControl<TextBlock>("TxtAwarenessSameWordCooldown")!.Text);
+            Assert.Equal("37s", view.FindControl<RowValue>("TxtAwarenessSameWordCooldown")!.Text);
             Assert.Equal(37, s.KeywordPerKeywordCooldownSeconds);
 
             g.Value = 31;                                    // index 31 = 40 s
             Assert.Equal(40, s.KeywordGlobalCooldownSeconds);
-            Assert.Equal("40s", view.FindControl<TextBlock>("TxtAwarenessGlobalCooldown")!.Text);
+            Assert.Equal("40s", view.FindControl<RowValue>("TxtAwarenessGlobalCooldown")!.Text);
             g.Value = 50;                                    // the 30 s stops: 150 + 2*30 = 210 s
             Assert.Equal(210, s.KeywordGlobalCooldownSeconds);
-            Assert.Equal("3:30", view.FindControl<TextBlock>("TxtAwarenessGlobalCooldown")!.Text);
+            Assert.Equal("3:30", view.FindControl<RowValue>("TxtAwarenessGlobalCooldown")!.Text);
 
             // c9ad99c04 (#1321): the page grid follows the window up to its MaxWidth instead of
             // shrinking to its content (WPF measured 606 DIP in a 1400 DIP window).

@@ -1809,5 +1809,10 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-28-s20-rows-companion">2026-11-28: Companion Readable Rows notes (s20-rows-companion; worker)</h2>
+<ul>
+<li><code>V2/ConversationPage.axaml</code>: WPF's <code>ca70d314d1</code> updates the <code>AsksEnabled</code> CheckBox inside the preview-harness-only <code>SheetOverlay</code> fallback. That fallback sheet is intentionally absent on Avalonia (live navigation uses <code>PermissionsPage.axaml</code>, whose <code>ChkAsks</code> was upgraded to <code>RowLabel</code> with <code>Emblem="Bell"</code>).</li>
+<li><code>OptionRow</code>: applied inline as <code>MinHeight="46"</code> (matching WPF's <code>OptionRow</code> setter) because the shared <code>OptionRow</code> theme lands in a parallel lane (<code>s20-rows-parts-a</code>).</li>
+</ul>
 </body>
 </html>
