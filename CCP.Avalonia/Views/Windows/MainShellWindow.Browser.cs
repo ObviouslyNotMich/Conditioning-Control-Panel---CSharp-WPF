@@ -6,8 +6,8 @@
 // Native engine mute and construction retry are live (WebHost). Media reporting: BrowserMedia.cs. Missing: asynchronous
 // init retry and general document-created scripts. Page fullscreen, its zoom and mirroring live in
 // MainShellWindow.BrowserFullscreen.cs.
-// The remote controller's HypnoTube video (play_hypnotube) plays here with the same autoplay request. Watch links request video autoplay after navigation completes (#3961); WPF also has an
-// earlier DOM-ready signal that WebHost does not expose.
+// The remote controller's HypnoTube video (play_hypnotube) and watch links share ArmVideoAutoPlay, firing at
+// DOMContentLoaded with NavigationFinished as fallback (playlists stay on NavigationFinished).
 // Profile account/art work belongs to its separate ledger rows. Site-radio mod sync lives on the card.
 
 using System;
@@ -126,15 +126,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         private int _browserRequestGeneration;
-        private Action<Uri, bool>? _pendingVideoAutoPlay;
-        private WebHost? _pendingVideoHost;
+        private Action? _disarmVideoAutoPlay;
         private WebHost? _cutHost;
         private Action<string>? _cutMessage;
         private Action? _cutNavigation;
 
 
-        // WPF MainWindow.Browser.cs:793-815 arms once before navigation, and :835-837
-        // waits 1.5 seconds before injection. WebHost has completion but no DOM-ready event.
+        // WPF MainWindow.Browser.cs:792-815 arms once before navigation, and :835-837
+        // waits 1.5 seconds after DOMContentLoaded (or NavigationFinished fallback) before injection.
         internal Func<Task> BrowserAutoPlayDelay = () => Task.Delay(1500);
 
         /// <summary>Any new navigation, panic or takeover stop drops a pending or delayed autoplay.</summary>
@@ -150,10 +149,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             _cutHost = null;
             _cutMessage = null;
             _cutNavigation = null;
-            if (_pendingVideoHost != null && _pendingVideoAutoPlay != null)
-                _pendingVideoHost.NavigationFinished -= _pendingVideoAutoPlay;
-            _pendingVideoHost = null;
-            _pendingVideoAutoPlay = null;
+            var disarm = _disarmVideoAutoPlay;
+            _disarmVideoAutoPlay = null;
+            disarm?.Invoke();
         }
 
         private static bool WantsVideoAutoPlay(string url, WebHost host) => host.HasEngine;
@@ -161,19 +159,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         private static bool IsBambiPlaylist(string url) =>
             url.Contains("bambicloud.com/playlist/", StringComparison.OrdinalIgnoreCase);
 
-        /// <summary>Runs the autoplay script once, after the next successful navigation completes.</summary>
+        /// <summary>WPF MainWindow.Browser.cs:738-754,792-815: runs video autoplay once at DOMContentLoaded
+        /// with NavigationFinished as fallback; BambiCloud playlists still wait for NavigationFinished.</summary>
         private void ArmVideoAutoPlay(WebHost host, string url, bool appDriven = false)
         {
             var request = _browserRequestGeneration;
-            void OnFinished(Uri completedUrl, bool success)
+            var playlist = IsBambiPlaylist(url);
+            var fired = false;
+            Action disarm = null!;
+            void Trigger(bool success)
             {
-                host.NavigationFinished -= OnFinished;
-                _pendingVideoHost = null;
-                _pendingVideoAutoPlay = null;
-                if (success) _ = PlayVideoAfterLoadAsync(host, request, appDriven, IsBambiPlaylist(url));
+                disarm();
+                if (fired || !success || request != _browserRequestGeneration) return;
+                fired = true;
+                _ = PlayVideoAfterLoadAsync(host, request, appDriven, playlist);
             }
-            _pendingVideoHost = host;
-            _pendingVideoAutoPlay = OnFinished;
+            void OnDomReady(Uri _) => Trigger(true);
+            void OnFinished(Uri _, bool success) => Trigger(success);
+            disarm = () =>
+            {
+                if (!playlist) host.DomContentLoaded -= OnDomReady;
+                host.NavigationFinished -= OnFinished;
+                if (ReferenceEquals(_disarmVideoAutoPlay, disarm)) _disarmVideoAutoPlay = null;
+            };
+            _disarmVideoAutoPlay = disarm;
+            if (!playlist) host.DomContentLoaded += OnDomReady;
             host.NavigationFinished += OnFinished;
         }
 

@@ -173,7 +173,26 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
 
         /// <summary>Completion outcome, for decorative embeds that must fall back on a failed load.</summary>
         public event Action<Uri, bool>? NavigationFinished;
+        internal event Action<Uri>? DomContentLoaded;
+        internal bool ReportDomContentLoaded { get; set; }
+        internal Func<string, Task<bool>>? DomReadyScriptInstaller { get; set; }
         internal event Action? NavigationBeginning;
+
+        private static bool SameDocument(Uri a, Uri b) =>
+            a.IsAbsoluteUri && b.IsAbsoluteUri
+                ? Uri.Compare(a, b, UriComponents.AbsoluteUri & ~UriComponents.Fragment, UriFormat.Unescaped, StringComparison.Ordinal) == 0
+                : a.Equals(b);
+
+        /// <summary>Seam for top-frame DOMContentLoaded (document-start script and headless tests).</summary>
+        internal void OnDomContentLoaded(Uri? url)
+        {
+            if (url is null || _panicBlank || string.Equals(url.Scheme, "about", StringComparison.OrdinalIgnoreCase)) return;
+            if (_awaitingReplacementStart) return;
+            if (ActiveNavigation is { } active && !SameDocument(url, active)
+                && _replacedNavigations.Any(replaced => SameDocument(url, replaced)))
+                return;
+            DomContentLoaded?.Invoke(url);
+        }
 
         /// <summary>
         /// The seam the engine's NavigationCompleted routes through, internal so a headless test
@@ -350,9 +369,33 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // WPF ChaosWebViewHost.cs:1700-1737 contains the whole dispatch, including field casts.
             try
             {
-                if (!string.IsNullOrEmpty(body)) WebMessage?.Invoke(body);
+                if (string.IsNullOrEmpty(body) || TryHandleDomContentLoadedMessage(body)) return;
+                WebMessage?.Invoke(body);
             }
             catch (Exception ex) { Log.Debug("WebHost.OnWebMessage: {E}", ex.Message); }
+        }
+
+        private bool TryHandleDomContentLoadedMessage(string body)
+        {
+            if (_domReadyToken is not { } expected || !body.Contains("ccpDomContentLoaded", StringComparison.Ordinal))
+                return false;
+            try
+            {
+                using var outer = System.Text.Json.JsonDocument.Parse(body);
+                using var inner = outer.RootElement.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? System.Text.Json.JsonDocument.Parse(outer.RootElement.GetString()!) : null;
+                var root = (inner ?? outer).RootElement;
+                if (root.ValueKind != System.Text.Json.JsonValueKind.Object
+                    || !root.TryGetProperty("type", out var type) || type.GetString() != "ccpDomContentLoaded")
+                    return false;
+                if (!root.TryGetProperty("token", out var token) || token.GetString() != expected)
+                    return true;
+                var uri = root.TryGetProperty("url", out var url) && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var parsed)
+                    ? parsed : ActiveNavigation ?? Source;
+                OnDomContentLoaded(uri);
+                return true;
+            }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException) { return false; }
         }
 
         /// <summary>Return keyboard focus to the native page after a title-bar Escape.</summary>
@@ -951,6 +994,12 @@ document.addEventListener('DOMContentLoaded',scan);})();";
                 await BoundedNativeStep(_allFramesInstall, "all-frame document-start script");
                 if (Stale()) return;
             }
+            if (ReportDomContentLoaded)
+            {
+                _domReadyInstall ??= InstallDomReadyAsync();
+                await BoundedNativeStep(_domReadyInstall, "dom-ready script");
+                if (Stale()) return;
+            }
             if (HostedPageMotion && OperatingSystem.IsLinux())
             {
                 var reduce = ConditioningControlPanel.CoreSettings.Current.MotionLevel == ConditioningControlPanel.Models.MotionLevel.Off;
@@ -974,6 +1023,36 @@ document.addEventListener('DOMContentLoaded',scan);})();";
                 catch (Exception ex) { Log.Warning("WebHost: document-start script failed: {Error}", ex.Message); }
             }
             OnScrolllerGate(engine, gated);
+        }
+
+        private const string DomReadyScript = """
+            (() => {
+              if (window !== window.top || location.protocol === 'about:') return;
+              const token = __CCP_DOM_TOKEN__; let sent = false;
+              const fire = () => {
+                if (sent) return; sent = true;
+                try { const m = JSON.stringify({ type: 'ccpDomContentLoaded', token, url: location.href });
+                  if (typeof window.invokeCSharpAction === 'function') window.invokeCSharpAction(m);
+                  else if (window.chrome?.webview?.postMessage) window.chrome.webview.postMessage(m); } catch (_) {}
+              };
+              if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', fire, { once: true }); else fire();
+            })();
+            """;
+
+        private Task<bool>? _domReadyInstall;
+        private string? _domReadyToken;
+
+        private async Task<bool> InstallDomReadyAsync()
+        {
+            try
+            {
+                _domReadyToken = Guid.NewGuid().ToString("N");
+                var script = DomReadyScript.Replace("__CCP_DOM_TOKEN__", System.Text.Json.JsonSerializer.Serialize(_domReadyToken));
+                if (DomReadyScriptInstaller is { } install) return await install(script);
+                if (OperatingSystem.IsWindows()) { await InstallWindowsDocumentStart(script); return true; }
+                return await Platform.WebViewCarrier.InstallAsync(_web?.TryGetPlatformHandle(), script, allFrames: true);
+            }
+            catch (Exception ex) { Log.Debug("WebHost: dom-ready script install failed: {E}", ex.Message); return false; }
         }
 
         private async Task<bool> InstallAllFramesAsync(string script)
@@ -1040,6 +1119,8 @@ document.addEventListener('DOMContentLoaded',scan);})();";
             _loadedOnThisEngine = false;
             _carrierInstall = null;
             _allFramesInstall = null;
+            _domReadyInstall = null;
+            _domReadyToken = null;
             _motionInstall = null;
             _sinkInstall = null;
             _gateReport = 0;
