@@ -99,6 +99,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             catch (Exception ex) { Serilog.Log.Debug("Games moved note failed: {E}", ex.Message); }
         }
 
+        /// <summary>A launcher door refused by Lockdown: "Lockdown is on. The launcher waits."
+        /// Not budgeted, since it answers a click (ccp-bugs #1701, WPF MainWindow.TabNavigation.cs:137).</summary>
+        internal void ShowDoorLockedNote()
+        {
+            try { PageStrip?.ShowMovedNote(Loc.Get(PanelDoorLink.LockdownLineKey)); }
+            catch (Exception ex) { Serilog.Log.Debug("Door locked note failed: {E}", ex.Message); }
+        }
+
         /// <summary>The head's half of Core <see cref="PanelDoorLink"/>: the Lockdown check and the
         /// fallback, which is exactly the title bar's "Back to CC Labs" button (BtnBackToLauncher:
         /// same handler, same Lockdown refusal, a disabled button stays a no-op). The launcher's own

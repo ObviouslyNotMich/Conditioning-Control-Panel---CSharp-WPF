@@ -104,8 +104,8 @@ public sealed class PanelDoorLinkShellTests
         Assert.Equal(0, fellBack);
         Assert.Equal("presets", shell.CurrentTab);
         Assert.True(shell.PageStrip!.MovedNoteShown);
-        Assert.Contains(global::ConditioningControlPanel.Localization.Loc.Get("nav_tab_games"),
-            shell.PageStrip.MovedNoteTextForTests ?? "", StringComparison.Ordinal);
+        Assert.Equal(global::ConditioningControlPanel.Localization.Loc.Get(PanelDoorLink.LockdownLineKey),
+            shell.PageStrip.MovedNoteTextForTests);
     });
 
     [Fact]

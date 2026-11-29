@@ -564,7 +564,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls
             // Launchers and windows open something else; the page on screen keeps its pill.
             if (tab.Kind is NavTabKind.Tab or NavTabKind.Zone) SetActive(tab.Key, animate: true);
             if (focus) PillFor(tab.Key)?.Focus();
-            if (NavStripTable.AsksBeforeOpening(tab)) { AskBeforeOpening(tab); return; }
+            // A pill that opens its own window asks first (owner, 2026-10-07: Just Drop).
+            // A launcher door Lockdown refuses (ccp-bugs #1701) never asks: the click goes straight
+            // to ShowTab, which keeps the panel and says why on the strip.
+            if (NavStripTable.AsksBeforeOpening(tab) && !PanelDoorLink.RefusedNow(tab.Key)) { AskBeforeOpening(tab); return; }
             TabRequested?.Invoke(tab);
         }
 

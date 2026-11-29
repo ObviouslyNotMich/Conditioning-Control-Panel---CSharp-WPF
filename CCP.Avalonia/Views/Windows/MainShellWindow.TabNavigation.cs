@@ -151,9 +151,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // leaves the tab on screen alone, like the window keys below.
             if (Services.UI.NavSections.LauncherDoorFor(tab) is { } launcherDoor)
             {
-                // Refused during Lockdown: the panel stays, so the strip says where the games went.
-                if (!Services.UI.PanelDoorLink.Open(launcherDoor) && launcherDoor == Services.UI.PanelDoorLink.Games)
-                    global::Avalonia.Threading.Dispatcher.UIThread.Post(ShowGamesMovedNote);
+                // Refused during Lockdown: the panel stays, and the strip says why in the launcher
+                // veil's own words, every time (ccp-bugs #1701: the budgeted "Moved" note went
+                // quiet after three hits, so the click looked dead).
+                if (!Services.UI.PanelDoorLink.Open(launcherDoor))
+                    global::Avalonia.Threading.Dispatcher.UIThread.Post(ShowDoorLockedNote);
                 return;
             }
             // "lab" (bark rules, tutorial steps, deep links) was the Lab page: gaze, blink,
