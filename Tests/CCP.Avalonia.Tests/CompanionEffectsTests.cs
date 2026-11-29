@@ -556,4 +556,95 @@ public sealed class CompanionEffectsTests
             }
         });
     }
+
+    [Fact]
+    public void PlayHypnoTubeFromAiDrivesShellBrowserAndNeverFallsBackExternally()
+    {
+        AvaloniaTestDispatcher.Run(() =>
+        {
+            if (Application.Current is null)
+                AppBuilder.Configure<global::ConditioningControlPanel.Avalonia.App>()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+            var (provider, oldShellOpener) = (CoreSettings.ServiceProvider, ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell);
+            var service = new SettingsService();
+            var media = ConditioningControlPanel.Services.Browser.BrowserMediaSession.Shared;
+            var prevTearDown = media.TearDownTakeover;
+            var externalOpened = new System.Collections.Generic.List<string>();
+            MainShellWindow? shell = null;
+            const string page = "https://127.0.0.1/video/example-123.html";
+            try
+            {
+                CoreSettings.ServiceProvider = () => service;
+                service.Current.Welcomed = true;
+                service.Current.HasAcceptedAgeVerification = true;
+                service.Current.OfflineMode = false;
+                service.Current.ProtectBrowserVideoPlayback = false;
+                service.Current.VideoMaxDurationSeconds = 5;
+                ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell = target => { externalOpened.Add(target); return true; };
+
+                shell = new MainShellWindow();
+                shell.Show();
+                global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                var web = shell.Named<ConditioningControlPanel.Avalonia.Views.Tabs.SettingsTabView>("SettingsTab")!
+                    .FindControl<ConditioningControlPanel.Avalonia.Views.Controls.WebHost>("BrowserWebHost")!;
+
+                // No engine: PlayHypnoTubeFromAi refuses, and non-userInitiated NavigateToUrlInBrowser (e.g. post-crash
+                // recreate failure) never falls back to ExternalOpener.
+                Assert.False(web.HasEngine);
+                Assert.False(shell.PlayHypnoTubeFromAi(page));
+                Assert.False(shell.NavigateToUrlInBrowser(page, autoPlayFullscreen: true, userInitiated: false));
+                Assert.Empty(externalOpened);
+                Assert.False(media.HoldsScreen);
+
+                // With an engine: failed navigation clears the claimed BrowserMediaSession and does not fall back externally.
+                web.ScriptInvoker = _ => System.Threading.Tasks.Task.FromResult<string?>(null);
+                web.NewScrolllerEngine()(true);
+                web.NavigationInvoker = _ => false;
+                Assert.True(web.HasEngine);
+                Assert.False(shell.PlayHypnoTubeFromAi(page));
+                Assert.False(media.HoldsScreen);
+                Assert.Empty(externalOpened);
+
+                // Offline refuses cleanly.
+                web.NavigationInvoker = _ => true;
+                service.Current.OfflineMode = true;
+                Assert.False(shell.PlayHypnoTubeFromAi(page));
+                Assert.False(media.HoldsScreen);
+                service.Current.OfflineMode = false;
+
+                // Screen-owning web host (Graded Intake) refuses cleanly.
+                var intake = new IntakeHostWindow();
+                try
+                {
+                    intake.Show();
+                    Assert.False(shell.PlayHypnoTubeFromAi(page));
+                    Assert.False(media.HoldsScreen);
+                }
+                finally { intake.Close(); }
+
+                // Success: opens in embedded browser and claims Autonomy takeover with playerAskedFor: true (no length cut).
+                var tornDown = false;
+                media.TearDownTakeover = () => tornDown = true;
+                Assert.True(shell.PlayHypnoTubeFromAi(page));
+                Assert.True(media.IsTakeover);
+                Assert.Equal(ConditioningControlPanel.Services.Browser.BrowserMediaSession.MediaOwner.Autonomy, media.Owner);
+                Assert.Equal(new System.Uri(page), web.Source);
+                media.OnMediaPlaying(120);
+                media.OnMediaProgress(10, 120, playedSeconds: 10);
+                Assert.False(tornDown);
+                Assert.True(media.IsTakeover);
+                Assert.Empty(externalOpened);
+            }
+            finally
+            {
+                media.TearDownTakeover = prevTearDown;
+                media.OnMediaStopped("test-cleanup");
+                LockCardWindow.EndWebVideo();
+                shell?.Close();
+                ConditioningControlPanel.Avalonia.Platform.ExternalOpener.Shell = oldShellOpener;
+                CoreSettings.ServiceProvider = provider;
+            }
+        });
+    }
 }

@@ -272,7 +272,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var primary = -1;
             for (var i = 0; i < screens.Count; i++) if (screens[i].IsPrimary) { primary = i; break; }
             var want = PinkFilterOverlay.ResolveScreenIndices(s.SpiralTargetMonitor, s.GlobalTargetMonitor, s.DualMonitorEnabled, screens.Count, primary);
-            if (want.Length == 0) { CloseWindows(); return; }
+            if (want.Length == 0) { _wantedPath = null; CloseWindows(); return; }
             var layout = want.Select(i => (i, screens[i].Bounds, screens[i].Scaling)).ToArray();
             // WPF OverlayService.cs:759-765: a monitor rebuild starts with a fresh random pick.
             // Include geometry so a resolution/scale change cannot leave an old-sized window up.

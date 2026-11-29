@@ -347,4 +347,62 @@ public sealed class TubeChatParityTests
         Assert.Equal("*~*", ThinkingPhrases.StripTrailingDots("*~*"));
         Assert.Equal("x..", ThinkingPhrases.Frame("x", 2));
     }
+
+    [Fact]
+    public Task BusyProbeTracksAutonomyActionInProgressAcrossNormalAndThrowingRuns() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        if (Application.Current is null)
+            AppBuilder.Configure<AvApp>()
+                .WithInterFont().With(ConditioningControlPanel.Avalonia.Platform.AppFonts.Options())
+                .ConfigureFonts(ConditioningControlPanel.Avalonia.Platform.AppFonts.Register).UseSkia()
+                .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
+        var restore = SaveSeams();
+        var (oldSettings, oldPremium, oldFlash) = (CoreSettings.ServiceProvider, CoreEntitlement.HasPremiumProvider, CoreFlash.ShowProvider);
+        var lifetimeField = typeof(Application).GetFields(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .Single(f => typeof(global::Avalonia.Controls.ApplicationLifetimes.IApplicationLifetime).IsAssignableFrom(f.FieldType));
+        var oldLifetime = Application.Current!.ApplicationLifetime;
+        using var lifetime = new global::Avalonia.Controls.ApplicationLifetimes.ClassicDesktopStyleApplicationLifetime
+            { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        var service = new SettingsService();
+        MainShellWindow? shell = null;
+        try
+        {
+            CoreSettings.ServiceProvider = () => service;
+            CoreEntitlement.HasPremiumProvider = () => true;
+            service.Current.Welcomed = true;
+            service.Current.HasAcceptedAgeVerification = true;
+            lifetimeField.SetValue(Application.Current, lifetime);
+            shell = new MainShellWindow();
+            lifetime.MainWindow = shell;
+            shell.Show();
+            AvApp.SeedCompanionTubeSeams();
+            service.Current.AutonomyModeEnabled = true;
+            service.Current.AutonomyConsentGiven = true;
+            Assert.True(shell.Autonomy.Start());
+            Assert.False(shell.IsAutonomyActionInProgress);
+            Assert.False(CompanionAskService.BusyProvider!());
+
+            bool? busyDuring = null, flagDuring = null;
+            CoreFlash.ShowProvider = () => { flagDuring = shell.IsAutonomyActionInProgress; busyDuring = CompanionAskService.BusyProvider!(); };
+            shell.PerformAutonomy(AutonomyActionType.Flash);
+            Assert.True(flagDuring);
+            Assert.True(busyDuring);
+            Assert.False(shell.IsAutonomyActionInProgress);
+            Assert.False(CompanionAskService.BusyProvider!());
+
+            CoreFlash.ShowProvider = () => throw new InvalidOperationException("boom");
+            Assert.Throws<InvalidOperationException>(() => shell.PerformAutonomy(AutonomyActionType.Flash));
+            Assert.False(shell.IsAutonomyActionInProgress);
+            Assert.False(CompanionAskService.BusyProvider!());
+        }
+        finally
+        {
+            shell?.Autonomy.Stop();
+            shell?.Close();
+            lifetimeField.SetValue(Application.Current, oldLifetime);
+            (CoreSettings.ServiceProvider, CoreEntitlement.HasPremiumProvider, CoreFlash.ShowProvider) = (oldSettings, oldPremium, oldFlash);
+            restore();
+        }
+        return Task.CompletedTask;
+    });
 }

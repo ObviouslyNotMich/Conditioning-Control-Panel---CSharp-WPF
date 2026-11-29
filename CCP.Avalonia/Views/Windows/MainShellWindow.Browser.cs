@@ -369,7 +369,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // ponytail: an unavailable adapter is known immediately; no 12-second ready poll is needed.
             // The navigation may rebuild a failed adapter first (WebHost.RetryFailedConstruction).
             var navigated = NavigateBrowser(url, linkNavigation: true, autoPlayFullscreen: autoPlayFullscreen, appDriven: !userInitiated);
-            if (BrowserView is { HasEngine: false })
+            if (userInitiated && BrowserView is { HasEngine: false })
             {
                 // reports false with no engine; the fallback panel still names the URL
                 if (Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps)
