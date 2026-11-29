@@ -382,8 +382,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         public int PillAudioCount => CurrentPillCounts.Audio;
         public int PillHapticsCount => CurrentPillCounts.Haptics;
         public int PillWebcamCount => CurrentPillCounts.Webcam;
-        public bool ShowWelcomeCard => true;
+        // WPF Views/Tabs/DeeperTabView.xaml:580 (formerly :462): collapsed until the shell refreshes from HasSeenDeeperWelcome.
+        private bool _showWelcomeCard;
+        public bool ShowWelcomeCard => _showWelcomeCard;
         public IconKind SortDirectionGlyph => _descending ? IconKind.ChevronDown : IconKind.ChevronUp;
+
+        internal void RefreshWelcomeCard()
+        {
+            var show = !CoreSettings.Current.HasSeenDeeperWelcome;
+            if (_showWelcomeCard == show) return;
+            _showWelcomeCard = show;
+            Notify(nameof(ShowWelcomeCard));
+        }
 
         private DeeperFilter.Criteria CurrentCriteria()
             => new((_search ?? "").Trim(), _mediaType, _haptics, _webcam);

@@ -76,26 +76,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         }
 
         /// <summary>
-        /// Shows the first-run welcome card until it has been dismissed once. Reached through
-        /// FindControl on the view, NOT through its x:FieldModifier="internal" field: DeeperTabView
-        /// loads with AvaloniaXamlLoader.Load(this), so that field is permanently null and a write
-        /// to it would compile, review clean and do nothing forever.
-        ///
-        /// The card's IsVisible ALSO carries {Binding ShowWelcomeCard} (DeeperTabView.axaml:444).
-        /// That binding is one-shot today - ShowWelcomeCard is a get-only `=> true` on a placeholder
-        /// view model with no change notification (DeeperTabView.axaml.cs:172), so it evaluates once
-        /// at load and never pushes again, and this local set wins and stays won. When that view
-        /// model becomes real and starts raising PropertyChanged, this write must move INTO it:
-        /// Avalonia keeps a binding alive under a local value, so the next push would silently undo
-        /// the line below (CLAUDE.md, "Porting a WPF view to Avalonia").
+        /// Shows the first-run welcome card until it has been dismissed once (WPF MainWindow.DeeperTab.cs:54).
+        /// Driven through <see cref="Tabs.DeeperTabViewModel.RefreshWelcomeCard"/> so the XAML
+        /// <c>IsVisible="{Binding ShowWelcomeCard}"</c> binding remains the single writer.
         /// </summary>
-        private void UpdateDeeperWelcomeCardVisibility()
+        internal void UpdateDeeperWelcomeCardVisibility()
         {
             try
             {
-                var card = Named<Tabs.DeeperTabView>("DeeperTab")?.FindControl<Border>("DeeperWelcomeCard");
-                if (card is null) return;
-                card.IsVisible = !CoreSettings.Current.HasSeenDeeperWelcome;
+                DeeperModel?.RefreshWelcomeCard();
             }
             catch (Exception ex)
             {

@@ -320,8 +320,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                         _ = CheckCatalogueSubmissionStatusesAsync(CatalogueKindPresets);
                         _ = CheckCatalogueSubmissionStatusesAsync(CatalogueKindSessions);
                         break;
-                    // WPF TabNavigation.cs:358: every door into the tab rescans the library.
-                    case "deeper": InitializeDeeperHub(); _ = CheckDeeperSubmissionStatusesAsync(); break;
+                    // WPF TabNavigation.cs:358 & MainWindow.DeeperTab.cs:48: every door into the tab rescans the library and syncs the welcome card.
+                    case "deeper": InitializeDeeperHub(); UpdateDeeperWelcomeCardVisibility(); _ = CheckDeeperSubmissionStatusesAsync(); break;
 
                     // WPF MainWindow.TabNavigation.cs:429: every show re-fetches the board (read-only).
                     case "leaderboard": _ = Named<Tabs.LeaderboardTabView>("LeaderboardTab")?.RefreshLeaderboardAsync(); RefreshSeasonRecapReview(); break;
