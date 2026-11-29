@@ -53,6 +53,7 @@ public sealed class SuperOptionRows : StackPanel
 {
     public SuperEffect Kind { get; }
     private readonly List<Action> _refresh = new();
+    private SettingsService? _settings;
     private bool _loading;
 
     /// <summary>Runs after the rows re-read (a page dims a dependent row here).</summary>
@@ -71,7 +72,8 @@ public sealed class SuperOptionRows : StackPanel
         base.OnAttachedToVisualTree(e);
         SuperAccess.Changed += OnAccessChanged;
         LocalizationManager.Instance.LanguageChanged += OnLanguageChanged;
-        if (CoreSettings.Service is { } svc) svc.CurrentReplaced += OnReplaced;
+        _settings = CoreSettings.Service;
+        if (_settings is { } svc) svc.CurrentReplaced += OnReplaced;
         Refresh();
     }
 
@@ -79,7 +81,8 @@ public sealed class SuperOptionRows : StackPanel
     {
         SuperAccess.Changed -= OnAccessChanged;
         LocalizationManager.Instance.LanguageChanged -= OnLanguageChanged;
-        if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= OnReplaced;
+        if (_settings is { } svc) svc.CurrentReplaced -= OnReplaced;
+        _settings = null;
         base.OnDetachedFromVisualTree(e);
     }
 
@@ -129,13 +132,14 @@ public sealed class SuperOptionRows : StackPanel
 
     /// <summary>A slider row; <paramref name="set"/> gets the raw value and clamps it in Core.</summary>
     public Grid Slider(string key, double min, double max, double step, Func<AppSettings, double> get,
-        Action<AppSettings, double> set, Func<AppSettings, string> text, bool tip = true, Panel? into = null, double large = 0)
+        Action<AppSettings, double> set, Func<AppSettings, string> text, bool tip = true, Panel? into = null, double large = 0, bool sessionLocked = false)
     {
         var slider = new global::Avalonia.Controls.Slider
         {
             Minimum = min, Maximum = max, SmallChange = step, LargeChange = large > 0 ? large : step,
             TickFrequency = step, IsSnapToTickEnabled = true, Margin = new Thickness(14, 0), VerticalAlignment = VerticalAlignment.Center,
         };
+        if (sessionLocked) ConditioningControlPanel.Avalonia.Views.Features.SessionLock.SetOwned(slider, true);
         var value = new TextBlock
         {
             HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center,
@@ -159,10 +163,11 @@ public sealed class SuperOptionRows : StackPanel
     }
 
     /// <summary>An on/off row in the page's ToggleStyle.</summary>
-    public Grid Toggle(string key, Func<AppSettings, bool> get, Action<AppSettings, bool> set, bool tip = true, Panel? into = null)
+    public Grid Toggle(string key, Func<AppSettings, bool> get, Action<AppSettings, bool> set, bool tip = true, Panel? into = null, bool sessionLocked = false)
     {
         var box = new CheckBox { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
         if (Application.Current?.TryFindResource("ToggleStyle", out var theme) == true && theme is ControlTheme ct) box.Theme = ct;
+        if (sessionLocked) ConditioningControlPanel.Avalonia.Views.Features.SessionLock.SetOwned(box, true);
         var row = Row(key, tip, box, null, "*,Auto", into);
         box.IsCheckedChanged += (_, _) =>
         {

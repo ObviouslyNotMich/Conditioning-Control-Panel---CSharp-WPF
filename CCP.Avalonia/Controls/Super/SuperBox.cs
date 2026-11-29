@@ -65,7 +65,7 @@ public sealed class SuperBox : Border
     private static readonly IBrush StarOn = new SolidColorBrush(Gold);
     private static readonly IBrush StarOff = new SolidColorBrush(Color.FromArgb(0x59, 0xFF, 0xFF, 0xFF));
     private readonly StackPanel _corner = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
-    private readonly ContentPresenter _body = new();
+    private readonly Border _body = new();
     private readonly Arc _ringArc = new()
     {
         Width = 2 * RingR, Height = 2 * RingR, StartAngle = -90, Stroke = new SolidColorBrush(Mint), StrokeThickness = 2,
@@ -178,7 +178,7 @@ public sealed class SuperBox : Border
 
     private void OnBodyChanged(object? body)
     {
-        _body.Content = body;
+        _body.Child = body as Control ?? (body != null ? new ContentPresenter { Content = body } : null);
         _body.IsVisible = body != null;
     }
 
