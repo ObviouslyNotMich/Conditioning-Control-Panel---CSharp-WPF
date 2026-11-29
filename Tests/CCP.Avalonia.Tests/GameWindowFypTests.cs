@@ -15,11 +15,16 @@ using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Avalonia.Views.Games;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
+using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Browser;
 using ConditioningControlPanel.Services.EmiDesk;
 using ConditioningControlPanel.Services.Fyp.Online;
+using ConditioningControlPanel.Services.Possession;
 using ConditioningControlPanel.Services.Webcam;
 using Newtonsoft.Json.Linq;
 using Xunit;
@@ -846,6 +851,175 @@ public sealed class GameWindowFypTests
         Assert.Single(sent);
         Assert.Equal("blink", (string?)sent.Single()["type"]);
         CoreSettings.Current.FypEyeControl = false;
+    });
+
+    /// <summary>WPF AutonomyService.cs:970-972,1226: Autonomy WebVideo stands down while the For You feed is open
+    /// (solid or ghosted, matching FypHostService.IsActive) and resumes once closed.</summary>
+    [Fact]
+    public void Autonomy_WebVideoStandsDownWhileForYouIsOpen_AndRunsOnceClosed() => Run((shell, _) =>
+    {
+        var oldLinks = CoreModsHooks.KnownVideoLinksProvider;
+        var oldGhost = (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity,
+            GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror);
+        var s = CoreSettings.Current;
+        var web = shell.Named<SettingsTabView>("SettingsTab")!.FindControl<WebHost>("BrowserWebHost")!;
+        var navigated = new List<Uri>();
+        web.ScriptInvoker = _ => Task.FromResult<string?>(null);
+        web.NewScrolllerEngine()(true);
+        web.NavigationInvoker = uri => { navigated.Add(uri); return true; };
+        CoreModsHooks.KnownVideoLinksProvider = () => new Dictionary<string, string>
+        {
+            ["Test Clip"] = "https://127.0.0.1/video/test-1",
+        };
+        GameWindow.FypGhostSupport = () => null;
+        GameWindow.FypGhostMirror = null;
+        GameWindow.FypGhostButtonConfigure = (_, _, passive) => passive;
+        GameWindow.FypGhostClickThrough = (_, _) => true;
+        GameWindow.FypGhostOpacity = (_, _) => true;
+        try
+        {
+            CoreEntitlement.HasPremiumProvider = () => true;
+            s.OfflineMode = false;
+            s.ProtectBrowserVideoPlayback = false;
+            s.AutonomyModeEnabled = true;
+            s.AutonomyConsentGiven = true;
+            s.AutonomyCanTriggerWebVideo = true;
+            Assert.True(shell.Autonomy.Start(withTimer: false));
+            Assert.True(shell.Autonomy.CanPerform(AutonomyActionType.WebVideo));
+
+            var feed = GameWindow.Launch(GameWindow.FypId)!;
+            Assert.False(shell.Autonomy.CanPerform(AutonomyActionType.WebVideo));
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            Assert.Empty(navigated);
+
+            // Ghosted feed is still open (WPF FypHostService.IsActive): WebVideo still stands down.
+            feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+            Assert.True(feed.IsFypGhosted);
+            Assert.False(shell.Autonomy.CanPerform(AutonomyActionType.WebVideo));
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            Assert.Empty(navigated);
+
+            feed.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(shell.Autonomy.CanPerform(AutonomyActionType.WebVideo));
+            shell.PerformAutonomy(AutonomyActionType.WebVideo);
+            Assert.Equal(new[] { new Uri("https://127.0.0.1/video/test-1") }, navigated);
+            Assert.Equal(BrowserMediaSession.MediaOwner.Autonomy, BrowserMediaSession.Shared.Owner);
+            Assert.True(BrowserMediaSession.Shared.IsTakeover);
+        }
+        finally
+        {
+            shell.Autonomy.Stop();
+            BrowserMediaSession.Shared.OnMediaStopped("test-cleanup");
+            LockCardWindow.EndWebVideo();
+            CoreModsHooks.KnownVideoLinksProvider = oldLinks;
+            (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity,
+                GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror) = oldGhost;
+        }
+    });
+
+    /// <summary>WPF MainWindow.Possession.cs:687 (FypHostService.IsActive: open solid or ghosted) vs
+    /// BubbleCountService.cs:225 / VideoService.cs:2055 (FeedOwnsTheScreen: visible and not ghosted).</summary>
+    [Fact]
+    public void StandDowns_PossessionAndBubbleCountFollowWpfSemantics() => Run((shell, _) =>
+    {
+        var oldGhost = (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity,
+            GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror);
+        GameWindow.FypGhostSupport = () => null;
+        GameWindow.FypGhostMirror = null;
+        GameWindow.FypGhostButtonConfigure = (_, _, passive) => passive;
+        GameWindow.FypGhostClickThrough = (_, _) => true;
+        GameWindow.FypGhostOpacity = (_, _) => true;
+        try
+        {
+            CoreEntitlement.HasPremiumProvider = () => true;
+            var host = (IPossessionHost)shell;
+            Assert.True(host.IsUsable);
+            Assert.False(BubbleCountHost.Instance.FeedOwnsTheScreen);
+            Assert.False(MandatoryVideoOverlay.Instance.FeedOwnsTheScreen);
+
+            var feed = GameWindow.Launch(GameWindow.FypId)!;
+            Dispatcher.UIThread.RunJobs();
+            Assert.False(host.IsUsable);
+            Assert.True(BubbleCountHost.Instance.FeedOwnsTheScreen);
+            Assert.True(MandatoryVideoOverlay.Instance.FeedOwnsTheScreen);
+
+            // Ghosted: Possession still stands down (IsActive); video and bubble count resume (!IsGhosted).
+            feed.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+            Assert.True(feed.IsFypGhosted);
+            Assert.False(host.IsUsable);
+            Assert.False(BubbleCountHost.Instance.FeedOwnsTheScreen);
+            Assert.False(MandatoryVideoOverlay.Instance.FeedOwnsTheScreen);
+
+            feed.ExitFypGhost();
+            Assert.False(host.IsUsable);
+            Assert.True(BubbleCountHost.Instance.FeedOwnsTheScreen);
+
+            feed.Close();
+            Dispatcher.UIThread.RunJobs();
+            Assert.True(host.IsUsable);
+            Assert.False(BubbleCountHost.Instance.FeedOwnsTheScreen);
+            Assert.False(MandatoryVideoOverlay.Instance.FeedOwnsTheScreen);
+        }
+        finally
+        {
+            (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity,
+                GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror) = oldGhost;
+        }
+    });
+
+    /// <summary>WPF FypHostService.cs:1082: calibration leaves ghost mode before showing the modal dialog,
+    /// and leaves ghost mode untouched when the camera is not running (:1076).</summary>
+    [Fact]
+    public void Eyes_CalibrateExitsGhostModeBeforeShowingCalibration() => Run((_, _) =>
+    {
+        var oldGhost = (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity,
+            GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror);
+        bool clickThrough = false;
+        GameWindow.FypGhostSupport = () => null;
+        GameWindow.FypGhostMirror = null;
+        GameWindow.FypGhostButtonConfigure = (_, _, passive) => passive;
+        GameWindow.FypGhostClickThrough = (_, on) => { clickThrough = on; return true; };
+        GameWindow.FypGhostOpacity = (_, _) => true;
+        try
+        {
+            CoreEntitlement.HasPremiumProvider = () => true;
+            var w = GameWindow.Launch(GameWindow.FypId)!;
+            bool running = false;
+            int calibrations = 0;
+            bool ghostedDuringCalibration = true;
+            w.FypCameraRunning = () => running;
+            w.FypCalibration = () =>
+            {
+                calibrations++;
+                ghostedDuringCalibration = w.IsFypGhosted;
+                return Task.CompletedTask;
+            };
+
+            w.HandleMessage("{\"type\":\"settings-changed\",\"key\":\"clickThrough\",\"value\":true}");
+            Assert.True(w.IsFypGhosted);
+            Assert.True(clickThrough);
+
+            // Camera off: calibration does not run and ghost mode stays on.
+            w.HandleMessage("{\"type\":\"calibrate\"}");
+            Wait(w.FypEyeTask!);
+            Assert.Equal(0, calibrations);
+            Assert.True(w.IsFypGhosted);
+
+            // Camera on: ExitFypGhost runs before the modal calibration dialog opens.
+            running = true;
+            w.HandleMessage("{\"type\":\"calibrate\"}");
+            Wait(w.FypEyeTask!);
+            Assert.Equal(1, calibrations);
+            Assert.False(ghostedDuringCalibration);
+            Assert.False(w.IsFypGhosted);
+            Assert.False(clickThrough);
+        }
+        finally
+        {
+            (GameWindow.FypGhostSupport, GameWindow.FypGhostClickThrough, GameWindow.FypGhostOpacity,
+                GameWindow.FypGhostButtonConfigure, GameWindow.FypGhostMirror) = oldGhost;
+        }
     });
 
     private static void Wait(Task t)

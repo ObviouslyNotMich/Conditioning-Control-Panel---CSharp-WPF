@@ -115,6 +115,7 @@ internal sealed partial class GameWindow
         {
             if (FypCameraRunning())
             {
+                ExitFypGhost(); // WPF FypHostService.cs:1082: a parked window cannot host a modal dot dance
                 if (FypCalibration != null) await FypCalibration();
                 else await WebcamCalibrationWindow.ShowDialogWithRecalibrate(this);
             }

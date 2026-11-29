@@ -1809,5 +1809,10 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-fyp-unowned-window">2026-11-29: For You feed window is unowned on Avalonia; WPF main-window glue suspend and render kick are omitted (feat-fyp-host; worker)</h2>
+<ul>
+<li>Decision: Avalonia's For You <code>GameWindow</code> does not attach a <code>MainShellWindow</code> owner link and therefore omits WPF's <code>SuspendMainWindowGlue</code> and <code>KickRenderVisibility</code> (<code>ConditioningControlPanel/Services/Fyp/FypHostService.cs:534,543</code>) on ghost enter/exit.</li>
+<li>Why: WPF needed both calls because <code>FypHostService</code> opens with <code>OwnedByMainWindow = true</code>, causing a minimize of the main panel to cascade-hide the parked WebView2 window in USER32 and freeze its DWM thumbnail. On Avalonia, <code>GameWindow.cs:181</code> attaches an owner link only for Just Drop; the For You window is top-level and unowned, so minimizing the main panel does not hide it. Show Desktop / Win+D minimize and cascade-hide vetoes remain wired through <code>GameWindow.FypGhostWndProc</code> and <code>HealFypGhostSource</code>.</li>
+</ul>
 </body>
 </html>

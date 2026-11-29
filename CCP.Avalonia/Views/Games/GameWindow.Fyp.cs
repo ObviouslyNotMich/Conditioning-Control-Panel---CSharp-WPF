@@ -29,6 +29,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     {
         internal const string FypId = "fyp";
 
+        // WPF FypHostService.IsActive (:61): true while the For You window is open (ghosted or not).
+        internal static bool IsForYouOpen()
+        {
+            lock (Open) return Open.Any(w => w.Spec.Id == FypId);
+        }
+
         // WPF FeedOwnsTheScreen (BubbleCountService.cs:225): a visible feed that is not a ghost.
         internal static bool IsForYouOnScreen()
         {

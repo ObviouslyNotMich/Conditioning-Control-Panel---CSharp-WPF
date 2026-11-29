@@ -4,18 +4,20 @@
 // seeds it with what this head can actually do and wires start/stop, panic and the state hero.
 //
 // Performed here (AutonomyService.PerformAction :935): Flash, Subliminal, LockCard, Video
-// (mandatory), Bubbles and Bouncing Text as 30 s pulses, Pink Filter as a 30 s pulse (X11 only -
-// only where the compositor can show the tint), Bubble Count (forced game), Comment (AI when chat is on
-// and available, else a preset phrase through the tube), Mind Wipe (only once CoreMindWipe is
-// seeded). Never picked here (CanPerform false, exactly as WPF skips an unavailable action):
-// Spiral/Brain Drain pulses are not WPF candidates. Web Video needs the browser media/fullscreen
-// service. Local wallpaper uses WallpaperHost. Spoken Mantra uses the voice funnel.
+// (mandatory), Web Video (standing down for For You / browser media / mandatory video), Bubbles and
+// Bouncing Text as 30 s pulses, Pink Filter as a 30 s pulse (X11 only - only where the compositor can
+// show the tint), Bubble Count (forced game), Comment (AI when chat is on and available, else a preset
+// phrase through the tube), Mind Wipe (only once CoreMindWipe is seeded), Wallpaper Shuffle and Spoken
+// Mantra. Never picked here (CanPerform false, exactly as WPF skips an unavailable action):
+// Spiral/Brain Drain pulses are not WPF candidates.
 // Banner, countdown, event audio and diagnostic Test are wired. Force Start is a collapsed WPF
 // debug control. Voice/PTT/wake word: MainShellWindow.VoiceCommands.cs.
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using ConditioningControlPanel.Services.Autonomy;
 using System.Threading.Tasks;
+using ConditioningControlPanel.Services.Browser;
 using ConditioningControlPanel.Services.Companion;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -139,6 +141,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             AutonomyActionType.Subliminal => CoreSubliminal.ShowProvider != null,
             AutonomyActionType.LockCard => CoreLockCard.ShowHandler != null,
             AutonomyActionType.Video => CoreEngine.Video != null,
+            // WPF SelectAction's webVideoOk (AutonomyService.cs:970-972): browser engine up and online,
+            // no browser video / cool-off, no mandatory video playing, and For You feed not open.
+            AutonomyActionType.WebVideo => BrowserView is { HasEngine: true }
+                                           && !CoreSettings.Current.OfflineMode
+                                           && !BrowserMediaSession.Shared.ShouldDeferNewVideo
+                                           && CoreEngine.Video?.IsPlaying != true
+                                           && !Games.GameWindow.IsForYouOpen(),
             AutonomyActionType.WallpaperShuffle => Platform.WallpaperHead.Service != null,
             AutonomyActionType.StartBubbles => CoreBubbles.StartAction != null,
             AutonomyActionType.BouncingText => CoreBouncingText.StartAction != null,
@@ -170,6 +179,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     case AutonomyActionType.LockCard: CoreLockCard.Show(); break;
                     // No strict override: a Takeover video follows the global StrictLockEnabled (WPF TriggerVideoSafely).
                     case AutonomyActionType.Video: CoreEngine.Video?.Trigger(); break;
+                    case AutonomyActionType.WebVideo: TriggerWebVideoFullscreen(); break;
                     case AutonomyActionType.StartBubbles:
                         if (_bubblesPulse || BubbleOverlay.IsRunning) break;
                         _bubblesPulse = true;
@@ -192,6 +202,42 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
             }
             finally { CompanionCore.AutonomyActionInProgress = previousAutonomy; }
+        }
+
+        private readonly HashSet<string> _shownWebVideos = new(StringComparer.Ordinal);
+
+        /// <summary>WPF AutonomyService.TriggerWebVideoFullscreen (:1226): play a known video fullscreen in the
+        /// embedded browser, standing down for browser playback/cool-off, mandatory video, or an open For You feed.</summary>
+        private void TriggerWebVideoFullscreen()
+        {
+            var media = BrowserMediaSession.Shared;
+            if (media.ShouldDeferNewVideo || CoreEngine.Video?.IsPlaying == true || Games.GameWindow.IsForYouOpen())
+                return;
+            if (BrowserView is not { HasEngine: true } || BrowserBlockedOffline(userInitiated: false))
+                return;
+            if (media.HoldsScreen || LockCardWindow.InteractionBusy)
+                return;
+
+            var links = CoreModsHooks.KnownVideoLinksProvider?.Invoke() ?? HypnotubeDefaultLinks.KnownVideoTitles;
+            if (links == null || links.Count == 0)
+            {
+                Log.Warning("Autonomy: no known video links available for web video");
+                return;
+            }
+
+            var videoList = new List<KeyValuePair<string, string>>(links);
+            var available = videoList.FindAll(v => !_shownWebVideos.Contains(v.Key));
+            if (available.Count == 0)
+            {
+                _shownWebVideos.Clear();
+                available = videoList;
+            }
+            var pick = available[Random.Shared.Next(available.Count)];
+            _shownWebVideos.Add(pick.Key);
+
+            media.ReplaceSession(BrowserMediaSession.MediaOwner.Autonomy, takeover: true);
+            if (!NavigateToUrlInBrowser(pick.Value, autoPlayFullscreen: true, userInitiated: false))
+                media.OnMediaStopped("navigation-failed");
         }
 
         private int _wallpaperGen, _wallpaperStopGen;
