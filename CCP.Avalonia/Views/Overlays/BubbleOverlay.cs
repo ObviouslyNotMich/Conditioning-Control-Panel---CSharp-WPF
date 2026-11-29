@@ -503,9 +503,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     double dx = point.X - center.X, dy = point.Y - center.Y;
                     if (dx * dx + dy * dy > ResidueRadiusPx * ResidueRadiusPx) continue;
                     if (IsShielded(b)) { BounceShield(b); continue; }
-                    if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.Strike(new[] { (center, point) });
-                    else ChaosEStimOverlay.Strike(new[] { (new PixelPoint((int)center.X, (int)center.Y),
-                        new PixelPoint((int)point.X, (int)point.Y)) });
+                    StrikeEStimBolts(new[] { (center, point) });
                     if (b.IsLiveThreat) { if (b.Snap()) Field.ChaosDefused?.Invoke(b); }
                     else PopChaos(b);
                     if (_chaosPopped == null) return;   // the callback ended the run
@@ -768,6 +766,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal static void ClearChaos()
         {
             ClearBoundPairs();
+            ClearEStimHops();
             Field.Held = false;
             Field.Bubbles.Clear();
             ChaosRipples.Clear();   // hand-ported from #4776: no ripple or hover outlives the field
@@ -807,13 +806,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             foreach (var w in Windows) w.Sync();
         }
 
-        // ---- E-Stim charged pops (hand-ported from #4356; WPF BubbleService.cs:352-440) ----
+        // ---- E-Stim charged pops & free synergy bursts (WPF BubbleService.cs:352-486) ----
         // A charge is spent only when a player pop finds a conductor. Each hop is a one-shot
-        // timer kept in EStimHops, so run end, panic and EndChaos cancel every pending hit.
+        // timer kept in EStimHops, so wave clear, run end, panic and EndChaos cancel every pending hit.
+        internal const int EStimArcsPerPop = 3;
+        internal const double EStimBurstRangePx = 620;
+        internal const int EStimHopMs = 70;
+        internal const double EStimBurstZapThrottleMs = 140;
         private static int _estimCharges;
         private static bool _estimFork;
+        private static DateTime _lastBurstZap;
         private static readonly List<IDisposable> EStimHops = new();
         internal static int EStimCharges => _estimCharges;
+        internal static int EStimHopCount => EStimHops.Count;
         /// <summary>Called after each conduction with the charges left (the run's event line and banner).</summary>
         internal static Action<int>? EStimArc;
 
@@ -825,17 +830,77 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             ChaosEStimOverlay.Arm();
         }
 
-        private static void ClearEStim()
+        private static void ClearEStimHops()
         {
             foreach (var hop in EStimHops) hop.Dispose();
             EStimHops.Clear();
+        }
+
+        private static void ClearEStim()
+        {
+            ClearEStimHops();
             _estimCharges = 0;
             _estimFork = false;
+            _lastBurstZap = DateTime.MinValue;
             EStimArc = null;
             ChaosEStimOverlay.Disarm();
         }
 
         private static bool EscortShielded(AmbientBubble b) => IsShielded(b);
+
+        private static void StrikeEStimBolts(IReadOnlyList<(Point From, Point To)> bolts)
+        {
+            if (bolts.Count == 0) return;
+            // Gentle Visuals: the Skia bolt re-jitters every frame (flicker), the overlay path fades.
+            if (ChaosSkiaFxOverlay.Enabled && ConditioningControlPanel.Services.Safety.GentleVisuals.AllowFlicker)
+                ChaosSkiaFxOverlay.Strike(bolts);
+            else
+                ChaosEStimOverlay.Strike(bolts.Select(b => (new PixelPoint((int)b.From.X, (int)b.From.Y),
+                    new PixelPoint((int)b.To.X, (int)b.To.Y))).ToList());
+        }
+
+        /// <summary>WPF BubbleService.cs:453-486: discharge free E-Stim bolts from <paramref name="fromPx"/>
+        /// into up to <paramref name="maxArcs"/> nearest eligible bubbles (treats pop, live ones snap;
+        /// darters, freeze, Tease, Brittle and Chaperone-shielded bubbles do not conduct). Spends no
+        /// E-Stim charges and never chains onward.</summary>
+        internal static void EStimBurstAt(Point fromPx, int maxArcs = EStimArcsPerPop, double rangePx = EStimBurstRangePx)
+        {
+            if (_chaosPopped == null || Field.HoldChaos || maxArcs <= 0 || rangePx <= 0) return;
+            static double DistSq(Point a, Point b) { double dx = a.X - b.X, dy = a.Y - b.Y; return dx * dx + dy * dy; }
+            double rangeSq = rangePx * rangePx;
+            var targets = Field.Bubbles
+                .Where(b => !b.Popping && !b.AmbientTrigger
+                    && b.Spec is { IsDarter: false, IsFreeze: false, IsTease: false, IsBrittle: false }
+                    && !EscortShielded(b))
+                .Select(b => (Bubble: b, Center: CenterPx(b)))
+                .Select(x => (x.Bubble, x.Center, DistSq: DistSq(x.Center, fromPx)))
+                .Where(x => x.DistSq <= rangeSq)
+                .OrderBy(x => x.DistSq)
+                .Take(maxArcs)
+                .ToArray();
+            if (targets.Length == 0) return;
+            var bolts = new List<(Point From, Point To)>(targets.Length);
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var target = targets[i].Bubble;
+                bolts.Add((fromPx, targets[i].Center));
+                IDisposable? hop = null;
+                hop = DispatcherTimer.RunOnce(() =>
+                {
+                    EStimHops.Remove(hop!);
+                    if (Field.HoldChaos || _chaosPopped == null || !Field.Bubbles.Contains(target) || target.Popping || EscortShielded(target)) return;
+                    PopChaos(target);
+                }, TimeSpan.FromMilliseconds(EStimHopMs * (i + 1)));
+                EStimHops.Add(hop);
+            }
+            StrikeEStimBolts(bolts);
+            var now = Field.Clock();
+            if ((now - _lastBurstZap).TotalMilliseconds >= EStimBurstZapThrottleMs)
+            {
+                _lastBurstZap = now;
+                PlayChaosCue("estim_zap", 0.45f);
+            }
+        }
 
         private static void EStimClick(AmbientBubble source)
         {
@@ -849,8 +914,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var hits = new List<(AmbientBubble From, AmbientBubble To, int DelayMs)>();
             if (!_estimFork)
             {
-                foreach (var target in pool.Where(b => Dist2(source, b) <= Reach2).OrderBy(b => Dist2(source, b)).Take(3))
-                    hits.Add((source, target, 70 * (hits.Count + 1)));
+                foreach (var target in pool.Where(b => Dist2(source, b) <= Reach2).OrderBy(b => Dist2(source, b)).Take(EStimArcsPerPop))
+                    hits.Add((source, target, EStimHopMs * (hits.Count + 1)));
             }
             else
             {
@@ -865,7 +930,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     {
                         if (taken.Contains(target) || Dist2(current, target) > Reach2) continue;
                         taken.Add(target);
-                        hits.Add((current, target, 70 * (depth + 1)));
+                        hits.Add((current, target, EStimHopMs * (depth + 1)));
                         queue.Enqueue((target, depth + 1));
                         if (hits.Count == MaxChain) break;
                     }
@@ -890,12 +955,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 EStimHops.Add(hop);
             }
             var bolts = hits.Select(h => (CenterPx(h.From), CenterPx(h.To))).ToList();
-            // Gentle Visuals: the Skia bolt re-jitters every frame (flicker), the overlay path fades.
-            if (ChaosSkiaFxOverlay.Enabled && ConditioningControlPanel.Services.Safety.GentleVisuals.AllowFlicker)
-                ChaosSkiaFxOverlay.Strike(bolts);
-            else
-                ChaosEStimOverlay.Strike(bolts.Select(b => (new PixelPoint((int)b.Item1.X, (int)b.Item1.Y),
-                    new PixelPoint((int)b.Item2.X, (int)b.Item2.Y))).ToList());
+            StrikeEStimBolts(bolts);
             EStimArc?.Invoke(_estimCharges);
         }
 
@@ -1141,6 +1201,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Field.Step();
             TickBoundPairs();
             if (Field.HoldChaos) return;
+            StepSpankSweeps();
             StepRabbitTrails();
             foreach (var b in Field.Bubbles)
             {
@@ -1151,6 +1212,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var p = new Point(a.X + (z.X - a.X) * t, a.Y + (z.Y - a.Y) * t);
                 if (ChaosSkiaFxOverlay.Enabled) ChaosSkiaFxOverlay.TrailDot(p, 0.35);
                 else ChaosFieldFxOverlay.TrailDot(p, 0.35);
+            }
+        }
+
+        /// <summary>WPF BubbleService.cs:1952-1967, 4083: a spanked rabbit (or GG sweeper) mows plain
+        /// bubbles and snaps live ones on contact; darters and freeze pickups are immune. With Electrified
+        /// Rabbits active, each mowed victim discharges free E-Stim arcs into up to 3 nearest neighbours.</summary>
+        internal static void StepSpankSweeps()
+        {
+            if (_chaosPopped == null || Field.HoldChaos || Field.FreezeChaos) return;
+            foreach (var darter in Field.Bubbles.ToArray())
+            {
+                if (darter.Popping || !darter.IsRabbitSweeper || !Field.Bubbles.Contains(darter)) continue;
+                var (rx, ry, rSize) = darter.SpankReachBounds;
+                var reach = new Rect(rx, ry, rSize, rSize);
+                foreach (var b in Field.Bubbles.ToArray())
+                {
+                    if (b.Popping || b.AmbientTrigger || b.Spec == null || ReferenceEquals(b, darter) || !Field.Bubbles.Contains(b)) continue;
+                    if (b.Spec.IsDarter || b.Spec.IsFreeze) continue;
+                    if (!reach.Intersects(new Rect(b.X, b.Y, b.Size, b.Size))) continue;
+                    var victimPx = CenterPx(b);
+                    PopChaos(b);
+                    if (_chaosPopped == null) return;   // a pop callback ended the run
+                    if (b.Popping && ChaosRunHost.State?.ElectrifiedRabbits == true)
+                        EStimBurstAt(victimPx, EStimArcsPerPop);
+                }
             }
         }
 
