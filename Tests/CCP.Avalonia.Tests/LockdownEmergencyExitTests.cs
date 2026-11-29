@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Headless;
@@ -190,6 +192,78 @@ public sealed class LockdownEmergencyExitTests
             finally { window?.Close(); live.Deactivate(); LockdownService.Current = previous; }
             return Task.CompletedTask;
         });
+    }
+    [Fact]
+    public async Task InitGifsExcludesDisabledAssetPaths()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureApp();
+            var tempRoot = Path.Combine(Path.GetTempPath(), "ccp-exit-gifs-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Path.Combine(tempRoot, "images", "sub"));
+            Directory.CreateDirectory(Path.Combine(tempRoot, "images", "other"));
+            File.WriteAllBytes(Path.Combine(tempRoot, "images", "a.gif"), Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(tempRoot, "images", "sub", "b.gif"), Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(tempRoot, "images", "other", "b.gif"), Array.Empty<byte>());
+            File.WriteAllBytes(Path.Combine(tempRoot, "images", "UPPER.GIF"), Array.Empty<byte>());
+
+            var prevAssets = CorePaths.EffectiveAssetsProvider;
+            var prevDisabled = CoreSettings.Current.DisabledAssetPaths;
+            using var ld = new LockdownService();
+            ld.Activate(TimeSpan.FromMinutes(30));
+            try
+            {
+                CorePaths.EffectiveAssetsProvider = () => tempRoot;
+                CoreSettings.Current.DisabledAssetPaths = new HashSet<string> { @"images\sub\B.gif" };
+
+                EmergencyExitWindow.Open(null, ld);
+                var window = EmergencyExitWindow.Current!;
+                var web = Assert.IsType<WebHost>(window.Content);
+                var frames = new List<JObject>();
+                web.ScriptInvoker = script =>
+                {
+                    frames.Add(JObject.Parse(script[(script.LastIndexOf("})(", StringComparison.Ordinal) + 3)..^2]));
+                    return Task.FromResult<string?>(null);
+                };
+
+                var page = web.Source!;
+                web.OnNavigationCompleted(page);
+                var filtered = Assert.Single(frames)["assets"]!["gifs"]!.Values<string>().Select(u => u!).ToArray();
+                Assert.Equal(3, filtered.Length);
+                Assert.DoesNotContain(filtered, u => u.EndsWith("/images/sub/b.gif", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains(filtered, u => u.EndsWith("/images/a.gif", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains(filtered, u => u.EndsWith("/images/other/b.gif", StringComparison.OrdinalIgnoreCase));
+                Assert.Contains(filtered, u => u.EndsWith("/images/UPPER.GIF", StringComparison.Ordinal));
+
+                frames.Clear();
+                CoreSettings.Current.DisabledAssetPaths = new HashSet<string>();
+                web.OnWebMessage("{\"type\":\"ready\"}");
+                var all = Assert.Single(frames)["assets"]!["gifs"]!.Values<string>().Select(u => u!).ToArray();
+                Assert.Equal(4, all.Length);
+                Assert.Contains(all, u => u.EndsWith("/images/sub/b.gif", StringComparison.OrdinalIgnoreCase));
+            }
+            finally
+            {
+                EmergencyExitWindow.Current?.Close();
+                ld.Deactivate();
+                CorePaths.EffectiveAssetsProvider = prevAssets;
+                CoreSettings.Current.DisabledAssetPaths = prevDisabled;
+                try { Directory.Delete(tempRoot, recursive: true); } catch { }
+            }
+            return Task.CompletedTask;
+        });
+    }
+    [Fact]
+    public void ActiveGifsRespectsDisabledAssetPathsAndWholePathIdentity()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "ccp-exit-gifs-unit", "assets");
+        var a = Path.Combine(root, "images", "a.gif");
+        var b = Path.Combine(root, "images", "sub", "b.gif");
+        var c = Path.Combine(root, "images", "other", "b.gif"); // same filename, other folder: whole-path identity
+
+        var kept = EmergencyExitWindow.ActiveGifs(new[] { a, b, c }, root, new[] { @"images\sub\B.gif" });
+        Assert.Equal(new[] { a, c }, kept);
+        Assert.Equal(new[] { a }, EmergencyExitWindow.ActiveGifs(new[] { a }, root, null));
     }
     private static void EnsureApp()
     {

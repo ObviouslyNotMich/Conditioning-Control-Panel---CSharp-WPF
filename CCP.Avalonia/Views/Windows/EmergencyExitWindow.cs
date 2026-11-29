@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Avalonia.Controls;
@@ -160,11 +161,26 @@ internal sealed class EmergencyExitWindow : Window
             var folder = Path.Combine(root, "images");
             if (!Directory.Exists(folder)) return Array.Empty<string>();
             // WPF matches *.gif case-insensitively (Windows); Linux needs it spelled out for "PHOTO.GIF".
-            return Directory.EnumerateFiles(folder, "*.gif", new EnumerationOptions
-                    { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true })
-                .OrderBy(_ => Random.Shared.Next()).Take(12)
+            var pool = ActiveGifs(
+                Directory.EnumerateFiles(folder, "*.gif", new EnumerationOptions
+                    { RecurseSubdirectories = true, MatchCasing = MatchCasing.CaseInsensitive, IgnoreInaccessible = true }),
+                root, CoreSettings.Current.DisabledAssetPaths);
+            for (int i = 0; i < Math.Min(12, pool.Count); i++)
+            {
+                int j = Random.Shared.Next(i, pool.Count);
+                (pool[i], pool[j]) = (pool[j], pool[i]);
+            }
+            return pool.Take(12)
                 .Select(f => WebAssetServer.Shared.AssetUrl(Path.GetRelativePath(root, f).Replace('\\', '/'))).ToArray();
         }
         catch (Exception ex) { Log.Debug(ex, "Emergency Exit media unavailable"); return Array.Empty<string>(); }
+    }
+
+    // WPF EmergencyExitHostService.ActiveGifs: only gifs still ticked in the Assets tree
+    // (IntakeRun.IsAssetActive, root-relative forward-slashed case-insensitive paths).
+    internal static List<string> ActiveGifs(IEnumerable<string> files, string assetsRoot, IEnumerable<string>? disabledPaths)
+    {
+        var disabled = IntakeRun.DisabledAssetSet(disabledPaths);
+        return files.Where(f => IntakeRun.IsAssetActive(disabled, assetsRoot, f)).ToList();
     }
 }
