@@ -1,8 +1,7 @@
 // PORTED from ConditioningControlPanel/Controls/Friends/FriendsRailChip.cs: your face and name at the
 // foot of the rail with a mint pill for friends online; a click opens the drawer upward over the rail.
 // The pink unread badge counts the friends feed (WPF UpdateBadge).
-// Count bumps run on Helpers/TransformTween (never Animation.RunAsync on a transform). The shell rail is fixed open.
-// Face/pill border and glow remain to be ported.
+// Count bumps run on the pill/badge Border visuals; pill/badge ring and glow and face border track WPF. The shell rail is fixed open.
 using System;
 using Avalonia;
 using Avalonia.Animation;
@@ -28,7 +27,6 @@ public sealed partial class FriendsRailChip : Grid
     private readonly TextBlock _pillText = new(), _badgeText = new(), _name;
     private FriendsFeed? _feed;
     private int _lastUnread = -1;
-    private System.Threading.CancellationTokenSource? _badgeRun;
     private readonly Popup _popup;
     private IFriendsService? _svc;
     private readonly Func<IFriendsService?> _resolve;
@@ -42,11 +40,6 @@ public sealed partial class FriendsRailChip : Grid
         // WPF FriendsRailChip.cs:251-263: resolve afresh after account replacement.
         _resolve = service != null ? () => service : () => Platform.FriendsHead.Service;
         Drawer = new FriendsDrawer(service) { Focusable = true };
-        Drawer.PropertyChanged += (_, e) =>
-        {
-            if (e.Property == IsKeyboardFocusWithinProperty)
-                _popup.IsLightDismissEnabled = !Drawer.IsKeyboardFocusWithin;
-        };
         Drawer.AddHandler(PointerPressedEvent, OnDrawerPressed, RoutingStrategies.Tunnel);
         (Height, Margin, Background, Cursor) = (48, new Thickness(0, 2, 0, 4), Brushes.Transparent, FriendsDrawer.Hand());
         ColumnDefinitions = new ColumnDefinitions("56,*");
@@ -82,6 +75,11 @@ public sealed partial class FriendsRailChip : Grid
             IsLightDismissEnabled = true,
         };
         Children.Add(_popup);
+        Drawer.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == IsKeyboardFocusWithinProperty)
+                _popup.IsLightDismissEnabled = !Drawer.IsKeyboardFocusWithin;
+        };
         _popup.Opened += (_, _) => { _face.Background = FriendsDrawer.Raised; DropTopmost(); Platform.FriendsLanding.DrawerOpen(); Drawer.OnOpened(); };
         _popup.Closed += (_, _) => { _closedAt = DateTime.UtcNow; _face.Background = Brushes.Transparent; Platform.FriendsLanding.DrawerClose(); Drawer.OnClosed(); };
         Drawer.OwnerWindow = () => TopLevel.GetTopLevel(this) as Window;
@@ -112,6 +110,7 @@ public sealed partial class FriendsRailChip : Grid
         AttachedToVisualTree += (_, _) => { BindHost(); Rebind(); RefreshFace(); LocalizationManager.Instance.LanguageChanged += OnLanguage; };
         DetachedFromVisualTree += (_, _) => { _popup.IsOpen = false; UnbindHost(); CancelBumps(); Unwire(); Drawer.Unsubscribe(); LocalizationManager.Instance.LanguageChanged -= OnLanguage; };
         Rebind();
+        RefreshFace();
     }
     internal FriendsDrawer Drawer { get; }
     internal bool IsOpen => _popup.IsOpen;
@@ -178,7 +177,7 @@ public sealed partial class FriendsRailChip : Grid
     // WPF Controls/Friends/FriendsRailChip.cs:395-402: request row opens the drawer.
     internal void OpenDrawer(string? friendId)
     {
-        if (!_popup.IsOpen) { Rebind(); _popup.IsOpen = true; }
+        if (!_popup.IsOpen) { Rebind(); RefreshFace(); _popup.IsOpen = true; }
         if (!string.IsNullOrEmpty(friendId)) Drawer.OpenOn(friendId);
     }
 
@@ -261,7 +260,6 @@ public sealed partial class FriendsRailChip : Grid
     {
         if (_svc != null) _svc.SnapshotChanged -= OnSnapshot;
         if (_feed != null) _feed.Changed -= OnFeedChanged;
-        _badgeRun?.Cancel();
         (_svc, _feed) = (null, null);
     }
     // WPF FriendsRailChip.cs:224-227/279-286: rebind and repaint on host activation.
