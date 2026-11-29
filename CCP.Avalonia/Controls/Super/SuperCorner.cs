@@ -36,6 +36,7 @@ public sealed class SuperCorner : Control, ICustomHitTest
     private static readonly IBrush DimStar = new SolidColorBrush(Color.FromRgb(0xFF, 0xD9, 0x85));
     private static readonly IPen Edge = new Pen(DimStar, 1.6);
     private static readonly IPen StarLine = new Pen(DimStar, 1.1, lineJoin: PenLineJoin.Round);
+    private static readonly IBrush TipBg = new SolidColorBrush(Color.FromArgb(0xF5, 0x1A, 0x1A, 0x2E));
 
     public SuperEffect Kind { get; }
     public bool BottomRight { get; }
@@ -54,6 +55,7 @@ public sealed class SuperCorner : Control, ICustomHitTest
         Margin = bottomRight ? new Thickness(0, 0, Inset, Inset) : new Thickness(Inset, Inset, 0, 0);
         Cursor = new Cursor(StandardCursorType.Hand);
         ToolTip.SetShowDelay(this, 350);
+        ToolTipLifetime.SetDuration(this, 20000);
         ToolTip.SetTip(this, "");
         ToolTip.AddToolTipOpeningHandler(this, (_, _) => ToolTip.SetTip(this, BuildTip()));
         PointerEntered += (_, _) => { _hot = true; InvalidateVisual(); };
@@ -71,20 +73,24 @@ public sealed class SuperCorner : Control, ICustomHitTest
         base.OnAttachedToVisualTree(e);
         SuperAccess.HookTierEvents();
         SuperAccess.Changed += OnChanged;
-        SuperPreview.StateChanged += InvalidateVisual;
+        SuperPreview.StateChanged += OnPreviewChanged;
         InvalidateVisual();
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         SuperAccess.Changed -= OnChanged;
-        SuperPreview.StateChanged -= InvalidateVisual;
+        SuperPreview.StateChanged -= OnPreviewChanged;
         base.OnDetachedFromVisualTree(e);
     }
 
     private void OnChanged(SuperEffect e)
     {
-        if (e != Kind) return;
+        if (e == Kind) OnPreviewChanged();
+    }
+
+    private void OnPreviewChanged()
+    {
         if (Dispatcher.UIThread.CheckAccess()) InvalidateVisual(); else Dispatcher.UIThread.Post(InvalidateVisual);
     }
 
@@ -144,7 +150,7 @@ public sealed class SuperCorner : Control, ICustomHitTest
         else dc.DrawGeometry(null, StarLine, star);
     }
 
-    private Control BuildTip()
+    private ToolTip BuildTip()
     {
         var panel = new StackPanel { MaxWidth = 250 };
         panel.Children.Add(new TextBlock { Text = Loc.GetF("super_corner_title", Name()), FontWeight = FontWeight.SemiBold, Foreground = GoldBrush, FontSize = 12.5 });
@@ -160,7 +166,14 @@ public sealed class SuperCorner : Control, ICustomHitTest
         });
         if (!SuperAccess.IsUnlocked(Kind))
             panel.Children.Add(new TextBlock { Text = Loc.Get("super_for_supporters"), Foreground = GoldBrush, FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
-        return panel;
+        return new ToolTip
+        {
+            Content = panel,
+            Padding = new Thickness(10, 8, 10, 8),
+            Background = TipBg,
+            BorderBrush = GoldBrush,
+            BorderThickness = new Thickness(1),
+        };
     }
 
     /// <summary>The corner for a tile's effect name, or null for none or an effect this head does not host.</summary>

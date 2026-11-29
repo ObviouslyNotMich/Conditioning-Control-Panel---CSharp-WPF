@@ -1,3 +1,4 @@
+using System;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
@@ -38,7 +39,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _cornerB = Swap(_cornerB, SuperB, bottomRight: true);
             if (this.FindControl<Border>("TitlePillA") is { } a) a.Margin = new Thickness(_cornerA != null ? CornerInset : 8, 8, 0, 0);
             if (this.FindControl<Border>("TitlePillB") is { } b) b.Margin = new Thickness(0, 0, _cornerB != null ? CornerInset : 8, 8);
+            if (_contentRoot is not null) ApplyTitleEmphasis(_halfHover);
             ApplySuperHover();
+        }
+
+        /// <summary>WPF RestRoom (:171): room a resting title has before it meets the seam.</summary>
+        private double RestRoom(bool halfA)
+        {
+            if (_contentRoot is null) return double.PositiveInfinity;
+            double w = _contentRoot.Bounds.Width, h = _contentRoot.Bounds.Height;
+            if (w <= 0 || h <= 0) return double.PositiveInfinity;
+            double inset = (halfA ? _cornerA : _cornerB) != null ? CornerInset : 8;
+            return Math.Max(30, w * (1 - 27 / h) - inset - 19);
         }
 
         private SuperCorner? Swap(SuperCorner? old, string? name, bool bottomRight)

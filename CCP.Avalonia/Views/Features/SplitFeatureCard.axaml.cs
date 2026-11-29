@@ -199,7 +199,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
             _titlePillA.RenderTransform = _titleScaleA;
             _titlePillB.RenderTransform = _titleScaleB;
 
-            _contentRoot.SizeChanged += (_, _) => { UpdateRoundedClip(); RebuildGeometry(); };
+            _contentRoot.SizeChanged += (_, _) =>
+            {
+                UpdateRoundedClip();
+                RebuildGeometry();
+                CapGrownTitle(_txtTitleA, _halfHover == true);
+                CapGrownTitle(_txtTitleB, _halfHover == false);
+            };
             PointerEntered += (_, _) => ApplyHover(true);
             PointerExited += (_, _) => { _pressedHalf = null; ApplyHover(false); SetHalfHover(null); RefreshDepth(); };
             PointerMoved += (_, e) =>
@@ -648,9 +654,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
         private void CapGrownTitle(TextBlock text, bool grown)
         {
             double w = _contentRoot.Bounds.Width;
+            bool halfA = ReferenceEquals(text, _txtTitleA);
+            double corner = (halfA ? _cornerA : _cornerB) != null ? CornerInset - 8 : 0;
             text.MaxWidth = grown && w > 0
-                ? Math.Max(40, (w - TitlePillChrome) / TitleExpandedScale)
-                : double.PositiveInfinity;
+                ? Math.Max(40, (w - TitlePillChrome - corner) / TitleExpandedScale)
+                : RestRoom(halfA);
         }
 
         /// <summary>Drops any in-flight fill back to the resting split, without motion.</summary>

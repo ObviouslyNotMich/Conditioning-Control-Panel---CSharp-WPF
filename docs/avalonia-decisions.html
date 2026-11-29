@@ -1809,5 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-super-corner-drawn-star-and-hosted-gate">2026-11-29: Super tile corner uses a drawn star path and hides unhosted effects (super-corner; worker)</h2>
+<ul>
+<li>Decision: <code>CCP.Avalonia/Controls/Super/SuperCorner.cs</code> draws a five-point star <code>StreamGeometry</code> (filled on, outline off) instead of WPF's <code>Segoe UI Symbol</code> <code>★</code>/<code>☆</code> <code>FormattedText</code>, and <code>SuperCorner.For</code> omits the corner for any effect absent from <code>SuperBox.HostedOnThisHead</code> (currently only <code>Undertow</code> on Brain Drain, per owner call 2026-11-25).</li>
+<li>Why: Linux desktops do not ship <code>Segoe UI Symbol</code>, so a path guarantees consistent filled/outline star shapes across platforms. Gating on <code>HostedOnThisHead</code> prevents exposing a dashboard switch for an effect whose overlay host does not exist yet on Avalonia; once a host registers in <code>HostedOnThisHead</code>, its dashboard tile automatically mounts the corner.</li>
+<li>Tests: <code>Tests/CCP.Avalonia.Tests/SuperCornerTileTests.cs</code> (<code>OnlyAHostedEffectGetsACorner</code>, <code>SettingsTabViewMountsCornersForEveryHostedSuperTile</code>).</li>
+</ul>
 </body>
 </html>
