@@ -157,16 +157,6 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (!_closing) Close();
         }
 
-        /// <summary>Graceful host-initiated close: posts <c>close {reason}</c>, then closes on
-        /// <c>exit-done</c> or at <see cref="TcHostRules.CloseForce"/> (800 ms).</summary>
-        internal void RequestTcClose(string reason)
-        {
-            if (_closing) return;
-            try { Post(TcHostRules.Close(reason)); } catch (Exception ex) { Diag.Swallowed(ex); }
-            _tcExiting = true;
-            StartTcCloseClock();
-        }
-
         private void OnTcReady()
         {
             IsReady = true;

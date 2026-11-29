@@ -436,9 +436,9 @@ public sealed class LauncherWindowTests
     }, pumpUntilIdle: false);
 
     /// <summary>Declutter 2026-11-15: the tiles live behind the Games door; open its page at once.</summary>
-    private static LauncherWindow Seat(LauncherWindow w)
+    private static LauncherWindow Seat(LauncherWindow w, LauncherDoor door = LauncherDoor.Games)
     {
-        w.SeatDoorPage(LauncherDoor.Games);
+        w.SeatDoorPage(door);
         Dispatcher.UIThread.RunJobs();
         return w;
     }
@@ -743,7 +743,8 @@ public sealed class LauncherWindowTests
         CoreAccount.IsLoggedInProvider = () => true;
         LauncherWindow.BackToLauncher(shell);
         Dispatcher.UIThread.RunJobs();
-        var w = Seat(LauncherWindow.Instance!);
+        // Tools (4 tiles) fits without pre-overflowing, so adding 8 tiles triggers GrowToFitTiles once.
+        var w = Seat(LauncherWindow.Instance!, LauncherDoor.Tools);
         var grid = w.FindControl<UniformGrid>("GamesGrid")!;
         // One tile fits: the block sits centred (WPF FitTiles).
         Assert.Equal(global::Avalonia.Layout.VerticalAlignment.Center, grid.VerticalAlignment);
