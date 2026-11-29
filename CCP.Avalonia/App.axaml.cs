@@ -132,9 +132,8 @@ namespace ConditioningControlPanel.Avalonia
             bool isLinux, bool sandboxed) =>
             isLinux && !sandboxed ? new Platform.MprisMediaWatcher() : null;
 
-        /// <summary>WPF App.xaml.cs:2447-2452 and AwarenessObserver.cs:176: one memory and one scorer shared by the
-        /// observer and its arbiter. This head has no speaker or line source yet, so the arbiter stays silent,
-        /// nothing leaves the machine and the legacy mouth is not muted (WPF AwarenessV2Routing.Attach is not called).</summary>
+        /// <summary>WPF App.xaml.cs:2437-2452 and AwarenessObserver.cs:176: one memory and one scorer shared by the
+        /// observer and its arbiter, with production speaker and line source wired through a deferred observer reference.</summary>
         internal static ConditioningControlPanel.Services.Awareness.AwarenessObserver CreateAwarenessObserver(
             ConditioningControlPanel.Services.Awareness.ActivityLedger ledger,
             ConditioningControlPanel.Services.Awareness.IForegroundProbe foreground,
@@ -144,10 +143,16 @@ namespace ConditioningControlPanel.Avalonia
         {
             var memory = new ConditioningControlPanel.Services.Awareness.StubCompanionMemory();
             var scorer = new ConditioningControlPanel.Services.Awareness.WorthinessScorer();
-            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory);
+            ConditioningControlPanel.Services.Awareness.AwarenessObserver? observer = null;
+            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(
+                scorer: scorer,
+                speaker: new ConditioningControlPanel.Services.Awareness.AvatarAwarenessSpeaker(() => observer?.CurrentAppId),
+                lineSource: new ConditioningControlPanel.Services.Awareness.BrainAwarenessLineSource(),
+                memory: memory);
             ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF App.xaml.cs:2457, the wipe forgets it
-            return new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
+            observer = new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
                 foreground, input, microphone, media, new AwarenessAppStateProbe(), null);
+            return observer;
         }
 
         /// <summary>WPF AppStateProbe (AwarenessProbes.cs:452) without the achievement ring and blocking surfaces.</summary>
@@ -164,17 +169,18 @@ namespace ConditioningControlPanel.Avalonia
             }
         }
 
-        /// <summary>Stricter than WPF: a panic stops the v2 poll and flushes the ledger. The dial or a relaunch
-        /// starts it again; the legacy poll is untouched.</summary>
+        /// <summary>Stricter than WPF: a panic detaches v2 routing, stops the v2 poll and flushes the ledger.
+        /// The dial or a relaunch starts it again; the legacy poll is untouched.</summary>
         internal static void StopAwarenessObserverForPanic()
         {
             if (AwarenessObserverHost is not { } observer) return;
+            ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Detach();
             observer.Stop();
             ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = false;
         }
 
-        /// <summary>WPF App.xaml.cs:2853/2928: publish the ledger, sweep retention on disk (creates nothing),
-        /// and let the awareness switch start/stop it (WPF :3087, through the observer when there is one).
+        /// <summary>WPF App.xaml.cs:2456-2500: publish the ledger, sweep retention on disk (creates nothing),
+        /// and let the awareness switch start/stop it and attach/detach AwarenessV2Routing.
         /// Startup calls this; tests drive the same hook.</summary>
         internal static void InstallPrivacyLedger(ConditioningControlPanel.Services.Awareness.ActivityLedger ledger,
             ConditioningControlPanel.Services.Awareness.AwarenessObserver? observer = null)
@@ -205,11 +211,17 @@ namespace ConditioningControlPanel.Avalonia
                 if (start)
                 {
                     observer?.Start();
-                    if (observer != null) ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = observer.IsRunning;
+                    if (observer != null)
+                    {
+                        ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = observer.IsRunning;
+                        if (observer.IsRunning) ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Attach(observer.Arbiter);
+                        else ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Detach();
+                    }
                     if (observer?.IsRunning != true && System.IO.File.Exists(ledger.LedgerPath)) ledger.Start();
                 }
                 else
                 {
+                    ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Detach();
                     observer?.Stop();
                     if (observer != null) ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = false;
                     ledger.Stop();
@@ -217,9 +229,10 @@ namespace ConditioningControlPanel.Avalonia
             };
         }
 
-        /// <summary>WPF App.OnExit:6285: dispose the ledger and unpublish it.</summary>
+        /// <summary>WPF App.xaml.cs:6061-6065: detach v2 routing, dispose the observer and ledger, and unpublish them.</summary>
         internal static void ReleasePrivacyLedger()
         {
+            try { ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Detach(); } catch { }
             try { AwarenessObserverHost?.Dispose(); } catch { }
             if (AwarenessObserverHost != null)
             {

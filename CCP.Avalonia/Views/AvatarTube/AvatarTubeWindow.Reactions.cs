@@ -168,13 +168,21 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             catch (Exception ex) { Log.Warning(ex, "OnStillOnActivity handler failed"); }
         }
 
+        private int _awarenessSpeechGeneration;
+
         /// <summary>WPF Reactions.cs:287 SpeakAwarenessLine: Awareness v2's delivery, called by the arbiter through
-        /// <c>AvatarAwarenessSpeaker</c> after every gate said yes, so it holds none. Rare and up double bounce.</summary>
+        /// <c>AvatarAwarenessSpeaker</c> after every gate said yes. Rare and up double bounce. Dropped silently on panic.</summary>
         public void SpeakAwarenessLine(string text, bool doubleBounce)
         {
             if (string.IsNullOrWhiteSpace(text)) return;
+            int generation = System.Threading.Volatile.Read(ref _awarenessSpeechGeneration);
+            if (ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced()) return;
             RunOnAvatar(() =>
             {
+                if (_avatarSetsClosed
+                    || generation != System.Threading.Volatile.Read(ref _awarenessSpeechGeneration)
+                    || ConditioningControlPanel.Services.Safety.PanicAftermath.TriggersSilenced())
+                    return;
                 try
                 {
                     if (doubleBounce) PlayDoubleBounce();

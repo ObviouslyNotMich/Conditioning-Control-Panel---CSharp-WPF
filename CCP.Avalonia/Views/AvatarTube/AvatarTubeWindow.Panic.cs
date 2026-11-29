@@ -31,6 +31,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         public void PanicSilence()
         {
             System.Threading.Interlocked.Increment(ref _levelReactionVersion);
+            System.Threading.Interlocked.Increment(ref _awarenessSpeechGeneration);
             RunOnAvatar(() =>
             {
                 _videoAnnouncementShowing = false;

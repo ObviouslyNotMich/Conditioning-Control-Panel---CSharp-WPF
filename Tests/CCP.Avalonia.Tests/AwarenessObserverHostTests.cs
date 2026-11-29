@@ -71,6 +71,7 @@ public sealed class AwarenessObserverHostTests
         var old = (AwarenessLive.Ledger, AwarenessLive.Memory, AwarenessLive.ResetObserverState,
             AwarenessLive.ResetPacingState, AwarenessLive.ForgetPacingState, AwarenessLive.ObserverEnabled);
         var oldHook = WindowAwarenessService.V2Lifecycle;
+        var oldArbiter = AwarenessV2Routing.Arbiter;
         var oldEntitlement = AwarenessObserver.EntitlementProvider;
         var oldPost = AwarenessObserver.PostToUi;
         var oldPause = AwarenessPause.PausedUntil;
@@ -131,6 +132,7 @@ public sealed class AwarenessObserverHostTests
                 AwarenessLive.ResetPacingState, AwarenessLive.ForgetPacingState, AwarenessLive.ObserverEnabled) = old;
             lock (liveLock) { frameField.SetValue(null, oldFrame); timeField.SetValue(null, oldAt); }
             WindowAwarenessService.V2Lifecycle = oldHook;
+            AwarenessV2Routing.Attach(oldArbiter);
             AwarenessObserver.EntitlementProvider = oldEntitlement;
             AwarenessObserver.PostToUi = oldPost;
             AwarenessPause.Resume();
@@ -148,6 +150,7 @@ public sealed class AwarenessObserverHostTests
         var old = (AwarenessLive.Ledger, AwarenessLive.Memory, AwarenessLive.ResetObserverState,
             AwarenessLive.ResetPacingState, AwarenessLive.ForgetPacingState, AwarenessLive.ObserverEnabled);
         var oldHook = WindowAwarenessService.V2Lifecycle;
+        var oldArbiter = AwarenessV2Routing.Arbiter;
         var oldEntitlement = AwarenessObserver.EntitlementProvider;
         var oldPost = AwarenessObserver.PostToUi;
         var oldPause = AwarenessPause.PausedUntil;
@@ -202,6 +205,7 @@ public sealed class AwarenessObserverHostTests
                 AwarenessLive.ResetPacingState, AwarenessLive.ForgetPacingState, AwarenessLive.ObserverEnabled) = old;
             lock (liveLock) { frameField.SetValue(null, oldFrame); timeField.SetValue(null, oldAt); }
             WindowAwarenessService.V2Lifecycle = oldHook;
+            AwarenessV2Routing.Attach(oldArbiter);
             AwarenessObserver.EntitlementProvider = oldEntitlement;
             AwarenessObserver.PostToUi = oldPost;
             AwarenessPause.Resume();
