@@ -57,6 +57,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         private Action? _refreshFloating;
+        internal static Func<Models.MotionLevel> FloatingMotionLevel = () => ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.Level;
         internal Action<Window> ApplyFloatingPassive { get; set; } = X11Overlay.SetPassive;
         internal Action<Window> DenyVideoMouseActivate { get; set; } = w => Win32Window.DenyMouseActivate(w);
         internal Action<Window> MakeVideoNonActivating { get; set; } = Win32Window.MakeNonActivating;
@@ -343,6 +344,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             SafetyDeadline.Reset();
             SafetyDeadline.Arm(Now, 0);   // WPF StartFallbackSafetyTimer: armed before the length is known
             _safetyLengthArmed = false;
+            _browserLoopUntilMs = 0;
+            _fillSeconds = 0;
+            _loopPasses = 1;
             // WPF DecidePresentation: full screen or ONE floating window, on a random targeted screen.
             Floating = Floats(strict);
             _videoFadeSeconds = Floating ? Services.Safety.GentleVisuals.FadeSeconds : 0;
@@ -474,6 +478,10 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             sinkMedia = _media;
             foreach (var option in ConditioningControlPanel.Services.Video.RemoteVideoOptions.For(path)) _media.AddOption(option);
             if (MandatoryVideoScheduler.SoftwareDecodeOption(s.VideoForceHardwareDecoding) is { } swDecode) _media.AddOption(swDecode);
+            _fillSeconds = 0;
+            _loopPasses = VideoMinLoop.Passes(LoopShortClipApplies(path), s.VideoMinDurationSeconds,
+                (long)Math.Round((TryGetKnownDuration(path) ?? 0) * 1000));
+            if (_loopPasses > 1) _media.AddOption($":input-repeat={_loopPasses - 1}");
             _player.Play(_media);
             BeginEnhancement(path);
             // WPF VideoService.cs:3410: discover the companion script only after playback starts.
@@ -601,6 +609,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 Content = new Panel { ClipToBounds = true, Children = { picture, layer, buttons.Row, CreditButton(inst?.Clip ?? _source, inst) } },
             };
             var floating = Floating || inst != null;
+            Border? floatingBorder = null;
             // A floating window can be smaller than the 360x200 card: its card opens in its own window (WPF VideoService.cs:6440).
             if (!floating) ((Panel)w.Content).Children.Insert(2, grace);
             if (inst == null) CoverGentleEntrance((Panel)w.Content!);
@@ -610,7 +619,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 // it through the global hooks), and it moves with the mouse.
                 w.ShowActivated = false;
                 PlaceFloating(w, screen, _random, AllSurfaces.Select(x => x.Window).ToList());
-                var frame = DecorateFloating(w);
+                var frame = floatingBorder = DecorateFloating(w);
                 // WPF FloatingInstances.cs:258: a press on a window takes the sound.
                 w.AddHandler(InputElement.PointerPressedEvent, (_, _) => TouchFloating(w),
                     global::Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
@@ -679,11 +688,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             w.Closed += (_, _) => watchdog?.Remove(wedgeHandle);
             w.Closed += (_, _) =>
             {
+                if (_vanishing.TryGetValue(w, out var finish)) { finish(); return; }
                 if (inst != null) CloseInstance(inst, "window closed");
                 else if (!_closing) EndPrimary("window closed");
             };
             WireChaosTimerStacking(w);
-            var reveal = floating ? new FloatingVideoReveal(w, inst == null ? HoldRevealAudio : held => { inst.Held = held; ApplyInstanceVolume(inst); }) : null;
+            var reveal = floating ? new FloatingVideoReveal(w, inst == null ? HoldRevealAudio : held => { inst.Held = held; ApplyInstanceVolume(inst); }, floatingBorder) : null;
             if (!floating)
             {
                 w.Show();
@@ -950,7 +960,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // wall clock; the timer keeps running through a voice pause, so a held clip still ends.
             if (!_safetyLengthArmed && _playback.Length > 0)
             {
-                SafetyDeadline.Arm(Now, _playback.Length / 1000.0);
+                SafetyDeadline.Arm(Now, SafetyDurationSeconds(_playback.Length / 1000.0));
                 _safetyLengthArmed = true;
             }
             var enhanced = EnhancementOwnsLength(_playback.Length / 1000.0);
@@ -982,7 +992,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var remote = VideoSelectionRules.IsRemoteMediaPath(_source);
             // The played-time "overran" guard is the same length guillotine: the deadline above owns it then.
             var why = MandatoryVideoScheduler.Guard(Elapsed, played, framed,
-                _playback.HasVideo, enhanced ? double.PositiveInfinity : _playback.Length / 1000.0,
+                _playback.HasVideo, enhanced ? double.PositiveInfinity : SafetyDurationSeconds(_playback.Length / 1000.0),
                 Stopwatch.GetElapsedTime(FrameTs).TotalSeconds, CoreSettings.Current.VideoMaxDurationSeconds, _capSpent,
                 _cutClock == null ? null : _cutClock.PlayedMs / 1000.0 + PlayedSkew, remote);
             if (why == null) return;
@@ -1012,7 +1022,25 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// playing budget), then the picture fades on its own clock and the controls follow it.</summary>
         private void RevealVideoSurfaces()
         {
-            foreach (var surface in _surfaces) surface.Reveal?.Present();
+            if (ControlsAllowed) WatchForLocks();
+            var animate = Services.Video.Floating.FloatingSpawnLook.Animates(FloatingMotionLevel());
+            void StartFade()
+            {
+                if (_closing || _videoReveal != null || _surfaces.Count == 0) return;
+                var window = _surfaces[0].Window;
+                _videoReveal = new Services.Video.VideoReveal(_videoFadeSeconds,
+                    tick => window.RequestAnimationFrame(_ => tick()),
+                    opacity => { foreach (var x in _surfaces) x.Picture.Opacity = opacity; },
+                    ShowVideoControls);
+                _videoReveal.Start();
+            }
+            var animatedAny = false;
+            foreach (var surface in _surfaces)
+            {
+                if (surface.Reveal == null) continue;
+                animatedAny = true;
+                surface.Reveal.Present(animate, StartFade);
+            }
             _floatingOnScreen = _surfaces.Count > 0;
             // WPF FloatingInstances.cs:633: shown, it joins the sound rotation (behind the holder with Keep sound).
             if (Floating && _surfaces.Count > 0 && !_audioFocus.Items.Contains(_surfaces[0].Window))
@@ -1020,13 +1048,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _audioFocus.Join(_surfaces[0].Window, CoreSettings.Current.MandatoryVideoFloatingKeepSound);
                 ApplyAudioFocus();
             }
-            if (_videoReveal != null || _surfaces.Count == 0) return;
-            var window = _surfaces[0].Window;
-            _videoReveal = new Services.Video.VideoReveal(_videoFadeSeconds,
-                tick => window.RequestAnimationFrame(_ => tick()),
-                opacity => { foreach (var x in _surfaces) x.Picture.Opacity = opacity; },
-                ShowVideoControls);
-            _videoReveal.Start();
+            if (!animatedAny) StartFade();
         }
 
         internal ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict UpdateFloatingReveal(double readySeconds, bool playing)
@@ -1401,6 +1423,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 if (!Scheduler.IsPlaying) _userMuted = false;   // mercy, or stopped meanwhile: the run is over
             }, TimeSpan.FromMilliseconds(ms));
         });
+
+        internal void CloseMessages()
+        {
+            foreach (var w in _messages.ToList()) { try { w.Close(); } catch { } }
+            _messages.Clear();
+        }
 
         // Tests supply an owner without replacing the headless application's lifetime.
         internal static Func<Window?> NoVideosOwner = () =>

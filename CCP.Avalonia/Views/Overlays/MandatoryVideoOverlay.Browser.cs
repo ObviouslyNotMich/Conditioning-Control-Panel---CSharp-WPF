@@ -10,6 +10,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Fyp.Online;
 using ConditioningControlPanel.Services.Video;
 using ConditioningControlPanel.Services.Video.Browser;
 using Serilog;
@@ -23,14 +24,77 @@ internal sealed partial class MandatoryVideoOverlay
     private BrowserPlayback? _browser;
     private bool _forceLibVlc;   // WPF forceLibVlc / _browserFallbackDone: one browser attempt per clip
     private readonly List<Window> _controlHosts = new();
+    private const int FillCandidateProbe = 48;
+    private long _browserLoopUntilMs;
+    private double _fillSeconds;
+    private int _loopPasses = 1;
 
     internal BrowserPlayback? Browser => _browser;
     internal IReadOnlyList<Window> ControlHosts => _controlHosts;
+    internal long BrowserLoopUntilMs => _browserLoopUntilMs;
+    internal double FillSeconds => _fillSeconds;
+    internal int LoopPasses => _loopPasses;
 
     /// <summary>The native web view paints over everything drawn in its window, so a clip that needs
     /// in-window attention targets, floating chrome or the gentle curtain stays on LibVLC (WPF draws
     /// those inside the page, VideoService.Browser.cs:150-171).</summary>
     private bool BrowserFits() => !_forceLibVlc && !Floating && !_attention && !Services.Safety.GentleVisuals.On;
+
+    /// <summary>WPF VideoService.cs:6842-6850: loop/fill applies to full-screen unenhanced uncredited clips.</summary>
+    private bool LoopShortClipApplies(string? path)
+    {
+        var s = CoreSettings.Current;
+        if (!(s.MandatoryVideoLoopShortClips || s.MandatoryVideoFillShortWithOthers)
+            || s.VideoMinDurationSeconds <= 0 || string.IsNullOrEmpty(path)) return false;
+        var enhanced = s.VideoEnhanceIfPossible && ClipHasEnhancement(path);
+        var credited = ScrolllerCreditRules.IsScrolllerMedia(path) || CreditLink(path) != null;
+        return VideoMinLoop.Applies(true, s.VideoMinDurationSeconds, Floating, Scheduler.RandomSegmentSeconds > 0, enhanced, credited);
+    }
+
+    private static bool ClipHasEnhancement(string path)
+    {
+        try { return Services.Deeper.EnhancementResolver.ResolveForLocalMedia(path).Found; }
+        catch { return true; }
+    }
+
+    /// <summary>Cached duration without kicking a parse (tests replacing Scheduler.DurationOf supply their own).</summary>
+    private double? TryGetKnownDuration(string path) =>
+        Scheduler.DurationOf != null && Scheduler.DurationOf != LengthOf
+            ? Scheduler.DurationOf(path)
+            : _lengths?.TryGetDuration(path);
+
+    /// <summary>WPF VideoService.cs:6689-6691: safety deadline allows for planned fill clips or loop passes.</summary>
+    internal double SafetyDurationSeconds(double clipSeconds) => _fillSeconds > 0
+        ? clipSeconds + _fillSeconds
+        : VideoMinLoop.SafetySeconds(clipSeconds, _loopPasses);
+
+    /// <summary>WPF VideoService.Browser.cs:564-592: pick local clips with known duration to fill the minimum.</summary>
+    private List<(string Path, long Ms)> PlanFillClips(string path)
+    {
+        var s = CoreSettings.Current;
+        var candidates = new List<(string Path, long Ms)>();
+        try
+        {
+            foreach (var f in Scheduler.LocalFillPool.OrderBy(_ => _random.Next()))
+            {
+                if (candidates.Count >= FillCandidateProbe) break;
+                if (string.Equals(f, path, StringComparison.OrdinalIgnoreCase)) continue;
+                var sec = TryGetKnownDuration(f);
+                if (sec is not > 0) continue;
+                if (!System.IO.File.Exists(f) || BrowserVideoSurface.Map(f) == null) continue;
+                if (ScrolllerCreditRules.IsScrolllerMedia(f) || CreditLink(f) != null) continue;
+                if (s.VideoEnhanceIfPossible && ClipHasEnhancement(f)) continue;
+                candidates.Add((f, (long)Math.Round(sec.Value * 1000)));
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "VideoService: fill the minimum candidate probe failed");
+            return new List<(string Path, long Ms)>();
+        }
+        var firstMs = (long)Math.Round((TryGetKnownDuration(path) ?? 0) * 1000);
+        return VideoMinFill.Plan(path, firstMs, s.VideoMinDurationSeconds, candidates, _random);
+    }
 
     /// <summary>WPF StartBrowserVideoPlayback (VideoService.Browser.cs:110): false leaves nothing to undo.</summary>
     private bool TryStartBrowser(string path)
@@ -47,6 +111,23 @@ internal sealed partial class MandatoryVideoOverlay
             if (url != null) BrowserVideoSurface.StoodDown = true;   // no engine: LibVLC from now on
             return false;
         }
+        // WPF VideoService.Browser.cs:135-153: loop short clips or fill the minimum with other local clips.
+        var keepShort = LoopShortClipApplies(path);
+        _browserLoopUntilMs = VideoMinLoop.PageLoopUntilMs(keepShort, CoreSettings.Current.VideoMinDurationSeconds);
+        var fillUrls = new List<string>();
+        _fillSeconds = 0;
+        _loopPasses = 1;
+        if (keepShort && CoreSettings.Current.MandatoryVideoFillShortWithOthers)
+        {
+            foreach (var f in PlanFillClips(path))
+            {
+                var u = BrowserVideoSurface.Map(f.Path);
+                if (u == null) continue;
+                fillUrls.Add(u);
+                _fillSeconds += f.Ms / 1000.0;
+            }
+            if (fillUrls.Count > 0) Log.Information("VideoService: short clip - {Count} other clip(s) fill the minimum", fillUrls.Count);
+        }
         _playback = _browser = new BrowserPlayback(this, views);
         PlayerVolume = EffectivePlayerVolume;
         for (var i = 0; i < views.Count; i++)
@@ -56,7 +137,7 @@ internal sealed partial class MandatoryVideoOverlay
             x.Picture.Children.Add(view.View);
             view.Message += m => OnBrowserMessage(view, m);
             view.Failed += media => OnBrowserFailed(view, media);
-            view.Start(url!, i == 0, PlayerVolume);
+            view.Start(url!, i == 0, PlayerVolume, _browserLoopUntilMs, fillUrls);
         }
         Log.Information("VideoService: {File} plays in the browser engine", System.IO.Path.GetFileName(path));
         return true;
@@ -100,12 +181,23 @@ internal sealed partial class MandatoryVideoOverlay
         switch (type)
         {
             case "time":
-                // WPF OnBrowserTime (VideoService.Browser.cs:585): the pause state comes from the message (#874).
+                // WPF OnBrowserTime (VideoService.Browser.cs:639): the pause state comes from the message (#874).
                 if (message.TryGetProperty("paused", out var p) && p.ValueKind is JsonValueKind.True or JsonValueKind.False) _browser!.Paused = p.GetBoolean();
                 if (message.TryGetProperty("ms", out var t) && t.TryGetDouble(out var ms)) ReportPlaybackTime(_browser!.TimeMs = (long)ms);
+                if (message.TryGetProperty("playedMs", out var pm) && pm.TryGetDouble(out var playedMs)) System.Threading.Interlocked.Exchange(ref _watchedMs, (long)playedMs);
                 break;
             case "meta":
-                if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len)) _browser!.LengthMs = (long)len;
+                if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len) && len > 0)
+                {
+                    _browser!.LengthMs = (long)len;
+                    // WPF VideoService.Browser.cs:503-510: count passes when looping without a fill plan.
+                    _loopPasses = _browserLoopUntilMs > 0 && _fillSeconds <= 0
+                        ? VideoMinLoop.Passes(true, (int)(_browserLoopUntilMs / 1000), (long)len) : 1;
+                    SafetyDeadline.Arm(Now, SafetyDurationSeconds(len / 1000.0));
+                    _safetyLengthArmed = true;
+                    try { if (!string.IsNullOrEmpty(_path)) _lengths?.StoreDuration(_path, len / 1000.0); }
+                    catch (Exception ex) { Log.Debug("VideoService: browser duration backfill failed - {Error}", ex.Message); }
+                }
                 break;
             case "playing":
                 if (_browser!.Started) break;

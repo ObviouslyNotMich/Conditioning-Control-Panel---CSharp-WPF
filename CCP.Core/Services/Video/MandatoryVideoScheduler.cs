@@ -450,6 +450,12 @@ namespace ConditioningControlPanel.Services
                 silentIfEmpty: true, freezeBeforePreroll: !s.AttentionChecksEnabled);
         }
 
+        /// <summary>WPF VideoService.TryAddFloatingTestVideo (:882): while a floating video plays,
+        /// Test adds/replaces a window without going through DeferTrigger or the stuck-video dialog.</summary>
+        public bool TryFloatingTestTrigger() =>
+            _playing && _host.IsFloating(IsStrict) && _host.IsFloating(CoreSettings.Current.StrictLockEnabled)
+            && _host.TryFloatingTrigger(userInitiated: true);
+
         /// <summary>WPF TriggerVideo -> PlayVideo for every other caller: pick a clip, stop the flash, and show it
         /// after the pre-roll. True also means accepted/held behind a cascade, the feed or a bubble-count round;
         /// false means refused (no clip, or one is already playing).
@@ -917,21 +923,35 @@ namespace ConditioningControlPanel.Services
             PackVideos?.ResetShuffle();
         }
 
+        private string[] _localFillPool = Array.Empty<string>();
+
+        /// <summary>WPF _localFillPool (VideoService.cs:8689): local clips the last refill kept.</summary>
+        public IReadOnlyList<string> LocalFillPool => _localFillPool;
+
         /// <summary>WPF GetNextVideo, local half: a shuffled queue refilled when it runs dry.</summary>
         internal string? PickNext()
         {
+            var s = CoreSettings.Current;
             if (_queue.Count == 0)
             {
                 var enabled = _library();
-                var kept = KeepByLength(enabled, CoreSettings.Current.VideoMinDurationSeconds,
-                    CoreSettings.Current.VideoMaxDurationSeconds, DurationOf);
+                var loopOrFill = (s.MandatoryVideoLoopShortClips || s.MandatoryVideoFillShortWithOthers)
+                    && s.VideoMinDurationSeconds > 0 && !_host.IsFloating(s.StrictLockEnabled);
+                Func<string, double?>? lengthProbe = DurationOf;
+                if (loopOrFill && lengthProbe != null)
+                {
+                    var raw = lengthProbe;
+                    var minSec = s.VideoMinDurationSeconds;
+                    lengthProbe = f => raw(f) is double d && Video.VideoMinLoop.FilterDropsShortClip(true, minSec, false, d) ? d : null;
+                }
+                var kept = KeepByLength(enabled, s.VideoMinDurationSeconds, s.VideoMaxDurationSeconds, lengthProbe);
                 LastFunnelEnabled = enabled.Count;   // WPF _lastFunnelEnabled / _lastFunnelDuration (#1352)
                 LastFunnelDuration = kept.Count;
+                _localFillPool = kept.ToArray();
                 _queue = new Queue<string>(kept.OrderBy(_ => _random.Next()));
             }
             // WPF GetNextVideo (VideoService.cs:7981-8005): try the ready remote pool first,
             // with the selected source and share; an empty pool falls back to local/pack.
-            var s = CoreSettings.Current;
             var localEmpty = _queue.Count == 0 && (PackVideos?.Count ?? 0) == 0;
             KickRemotePrefetch();
             if (RemoteAllowed(s) && VideoSelectionRules.WantsRemote(localEmpty, s.MediaSource, s.RemoteMediaRatio, _random)
