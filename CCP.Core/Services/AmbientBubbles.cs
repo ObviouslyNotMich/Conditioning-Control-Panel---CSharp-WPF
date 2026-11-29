@@ -57,6 +57,19 @@ namespace ConditioningControlPanel.Services
         public double X, Y, Size, Angle, Scale = 1, Fade = 1;
         public bool Clickable, Popping, Lucky;
         public bool AmbientTrigger;
+        public DateTime SpawnUtc { get; set; } = DateTime.UtcNow;
+        public double AgeMs(DateTime nowUtc) => (nowUtc - SpawnUtc).TotalMilliseconds;
+        /// <summary>WPF RolledForEgg: one-shot latch so the 10% roll fires once at the 4s crossing.</summary>
+        public bool RolledForEgg { get; set; }
+        /// <summary>WPF ClaimedByAvatar: companion owns this bubble (life paused, motion frozen, user-pop ignored).</summary>
+        public bool ClaimedByAvatar { get; private set; }
+        /// <summary>WPF IsAmbientEffectBubble: ambient benign treat carrying a payload that fires on pop.</summary>
+        public bool IsAmbientEffectBubble =>
+            AmbientTrigger && Spec is { IsLive: false, Payload: not null, IsDarter: false, IsFreeze: false } && !Popping;
+        /// <summary>WPF EffectKindId: effect variant id driving the mod-themed egg voice line.</summary>
+        public string EffectKindId => Spec?.VariantId ?? "";
+        public void ClaimForAvatar() => ClaimedByAvatar = true;
+        public void ReleaseAvatarClaim() => ClaimedByAvatar = false;
         private double _treatMs;
         /// <summary>A Chaos run's bubble (WPF Bubble with a spec); null for a plain ambient one.</summary>
         public Chaos.EffectBubbleSpec? Spec;
@@ -468,6 +481,7 @@ namespace ConditioningControlPanel.Services
                 if (!_dissolving) Angle += 2;
                 return Fade <= 0 ? Result.Done : Result.Alive;
             }
+            if (ClaimedByAvatar) return Result.Alive;   // WPF :3987: freeze drift and treat-life while companion owns it
             if (Spec is { IsEscort: true })
             {
                 _timeAlive += 0.02;   // WPF BubbleService.cs:3957: breathe while orbiting
@@ -724,7 +738,7 @@ namespace ConditioningControlPanel.Services
             for (var i = Bubbles.Count - 1; i >= 0; i--)
             {
                 var b = Bubbles[i];
-                if (b.Screen == screen && b.Clickable && !b.Popping && b.Contains(x, y)) return b;
+                if (b.Screen == screen && b.Clickable && !b.Popping && !b.ClaimedByAvatar && b.Contains(x, y)) return b;
             }
             return null;
         }

@@ -304,7 +304,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
                 for (int i = BubbleOverlay.Field.Bubbles.Count - 1; i >= 0; i--)
                 {
                     var b = BubbleOverlay.Field.Bubbles[i];
-                    if (b.Clickable && !b.Popping) Consider(b, new Rect(b.X, b.Y, b.Size, b.Size), false, ReferenceEquals(_currentBubble, b));
+                    if (b.Clickable && !b.Popping && !b.ClaimedByAvatar) Consider(b, new Rect(b.X, b.Y, b.Size, b.Size), false, ReferenceEquals(_currentBubble, b));
                 }
             if (s.VideoGazeClickEnabled)
                 foreach (var t in MandatoryVideoOverlay.Instance.GazeTargets)
@@ -410,7 +410,7 @@ namespace ConditioningControlPanel.Avalonia.Platform
 
         private bool Alive(object target)
         {
-            if (target is AmbientBubble b) return BubblesGazeEnabled && b.Clickable && !b.Popping && BubbleOverlay.Field.Bubbles.Contains(b);
+            if (target is AmbientBubble b) return BubblesGazeEnabled && b.Clickable && !b.Popping && !b.ClaimedByAvatar && BubbleOverlay.Field.Bubbles.Contains(b);
             if (target is FlashOverlayWindow f) return CoreSettings.Current.FlashGazePopEnabled && !f.IsFadingOut && f.Exit == null && FlashOverlay.Active.Exists(x => ReferenceEquals(x.Window, f));
             if (target is MandatoryVideoOverlay.Target v) return CoreSettings.Current.VideoGazeClickEnabled && MandatoryVideoOverlay.Instance.GazeTargets.Contains(v) && v.GazeBounds is { Width: > 0, Height: > 0 };
             return false;

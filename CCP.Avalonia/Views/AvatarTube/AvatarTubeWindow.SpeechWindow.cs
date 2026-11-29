@@ -145,7 +145,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             if (_bubbleWindow is not { } w) return;
             X11Overlay.SetOwner(w, this);
-            w.Topmost = !_isAttached;
+            w.Topmost = Topmost;
         }
 
         /// <summary>WPF SpeechBubbleVisibility: the bubble window is up exactly while the bubble is meant

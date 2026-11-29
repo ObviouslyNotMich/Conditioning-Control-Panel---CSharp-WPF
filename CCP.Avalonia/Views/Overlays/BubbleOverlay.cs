@@ -43,12 +43,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
     /// <para>Chaos runs share the field: ChaosRunHost spawns treat bubbles here (BeginChaos/
     /// SpawnChaos/EndChaos) and gets their pops; they draw tinted and pay no ambient XP.</para>
     ///
-    /// <para>ponytail: Natasha's red bubble, the avatar egg
+    /// <para>ponytail: Natasha's red bubble
     /// and the milestone popup remain unported. The lucky gold glow is wired (LuckyGlow).
-    /// Gaze pops, pop sparkles, pop haptics, mod pop audio and achievement credit are wired.
+    /// Gaze pops, pop sparkles, pop haptics, mod pop audio, companion bubble egg and achievement credit are wired.
     /// See the feat-bubble-pop ledger row for the current parity evidence.</para>
     /// </summary>
-    internal static class BubbleOverlay
+    internal static partial class BubbleOverlay
     {
         internal static readonly AmbientBubbleField Field = new()
         {
@@ -326,6 +326,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
 
         public static void Stop()
         {
+            CancelAvatarEgg();
             BubblePayloadHost.Stop();
             // WPF Stop returns early when the ambient game is idle, so a chaos-only teardown keeps presence.
             var wasRunning = IsRunning;
@@ -413,6 +414,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 b = AmbientBubble.SpawnChaos(rng, screen, a.X, a.Y, a.Width, a.Height, scaling, spec, spec.Motion, settings.BubbleSpeedBoost);
             b.AmbientTrigger = spec != null;
             b.Clickable = clickable;
+            b.SpawnUtc = Field.Clock();
             return b;
         }
 
@@ -733,6 +735,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             Action<AmbientBubble>? onTeaseTouched = null, Action<AmbientBubble>? onTeaseDenied = null,
             Action<AmbientBubble>? onTreatExpired = null, Action<AmbientBubble>? onBoundEnraged = null)
         {
+            CancelAvatarEgg();
             _chaosPopped = onPop;
             _chaosBoundEnraged = onBoundEnraged;
             Field.StepFroth(false, 0, FrothFresh, CoreSettings.Current.FrothMaxSize, Pop);
@@ -767,6 +770,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         /// <summary>WPF PopAllBubbles at a wave boundary, retaining the chaos callbacks.</summary>
         internal static void ClearChaos()
         {
+            CancelAvatarEgg();
             ClearBoundPairs();
             Field.Held = false;
             Field.Bubbles.Clear();
@@ -1019,9 +1023,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         }
 
         /// <summary>WPF AwardAmbientPop, head half: sound, XP, quest credit.</summary>
-        internal static void Pop(AmbientBubble b)
+        internal static void Pop(AmbientBubble b) => PopCore(b, volumeMult: 1f, byAvatar: false);
+
+        /// <summary>WPF Bubble.PopByAvatar: scripted companion pop, louder and allowed through the claim-pop guard.</summary>
+        internal static void PopByAvatar(AmbientBubble b, float volumeMult = 1.5f) => PopCore(b, volumeMult, byAvatar: true);
+
+        private static void PopCore(AmbientBubble b, float volumeMult, bool byAvatar)
         {
             if (b.Popping) return;   // WPF BubbleService.cs:4647 rejects an already popping bubble.
+            if (b.ClaimedByAvatar && !byAvatar) return;   // WPF :4824: only PopByAvatar may pop a claimed bubble
             if (b.Spec != null && !b.AmbientTrigger) { PopChaos(b); return; }
             var s = CoreSettings.Current;
             bool guardStop = _running && FrothOn;
@@ -1043,7 +1053,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             App.NoteFeatureUsed(ConditioningControlPanel.Services.Companion.Brain.MemorySignalWriter.FeatureBubbles);   // WPF OnBubblePopped
             if (Stopped()) return;
             var master = s.MasterVolume / 100f;
-            var vol = (float)Math.Pow(master * (s.BubblesVolume / 100f), 1.5);
+            var vol = (float)Math.Pow(master * (s.BubblesVolume / 100f), 1.5) * volumeMult;
             var (path, chime) = ResolvePopSound(b.Lucky, s.SuppressPerkNotifications, Field.Random);
             if (chime) vol *= 0.35f;
             if (File.Exists(path)) CoreAudio.PlayOneShot(path, Math.Min(vol, 1f), "bubble-pop");
@@ -1122,6 +1132,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 TickChaosRipples();
                 StepPlayerRipples();
                 TickChaosResidues();
+                TryTriggerAvatarBubbleEgg();
                 ChaosRunHost.RefreshRippleInput();
                 foreach (var w in Windows) w.Sync();
                 if (Stats) Sample(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
@@ -1402,7 +1413,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             for (var i = 0; i < bubbles.Count; i++)
             {
                 var b = bubbles[i];
-                if (b.Screen != Index || !b.Clickable || b.Popping || b.Size <= 0) continue;
+                if (b.Screen != Index || !b.Clickable || b.Popping || b.ClaimedByAvatar || b.Size <= 0) continue;
                 // WPF BubbleService.cs:661/:3023-3027: the shared-host hook tests a physical-pixel disc;
                 // :581 and :3013 exclude non-clickable and popping bubbles.
                 // Both native backends already accept unions of rectangles: rasterise each
