@@ -84,7 +84,7 @@ public class PrizeCounterPreviewWallTests
     {
         foreach (var name in OwnFiles)
         {
-            var src = File.ReadAllText(Path.Combine(Root(), "Services", "PrizeCounter", name));
+            var src = SourceRoots.ReadProductFile("Services", "PrizeCounter", name);
             Assert.DoesNotContain(banned, src);
         }
     }
