@@ -284,7 +284,6 @@ public partial class EmiDeskWindow
     }
 
     private int FidgetDelayMs() { int authored = _fidgets.NextDelayMs(); return EmiDebug.FidgetMs ?? authored; }
-    private bool RunPropBeat() => PropBeatOverride?.Invoke() ?? false;
 
     private bool RunFidget(EmiFidget kind, DateTime now)
     {
