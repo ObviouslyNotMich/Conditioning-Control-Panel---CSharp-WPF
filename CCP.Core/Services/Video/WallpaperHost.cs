@@ -225,22 +225,23 @@ public sealed class WallpaperHost
         lock (_remoteLock)
         {
             if (_closed || _remoteFillInFlight || !RemoteMediaEnabled() || _remotePool.Count >= RemotePoolTarget) return;
+            var purgeGen = Volatile.Read(ref _purgeGen);
             _remoteFillInFlight = true;
-            _remoteFillTask = Task.Run(RunRemoteFillAsync);
+            _remoteFillTask = Task.Run(() => RunRemoteFillAsync(purgeGen));
         }
     }
-    private async Task RunRemoteFillAsync()
+    private async Task RunRemoteFillAsync(int purgeGen)
     {
         var retryGen = -1;
-        try { retryGen = await FillRemotePoolAsync().ConfigureAwait(false); }
+        try { retryGen = await FillRemotePoolAsync(purgeGen).ConfigureAwait(false); }
         catch (Exception ex) { Log.Warning("Wallpaper remote fill failed: {Error}", ex.Message); }
         finally { lock (_remoteLock) _remoteFillInFlight = false; }
         if (retryGen >= 0)
             _ = Queue(() => !IsClosed() && !_isActive && retryGen == Volatile.Read(ref _stopGen) && RemoteMediaEnabled() && ShuffleCore(allowRemoteFill: false), false);
     }
-    private async Task<int> FillRemotePoolAsync()
+    private async Task<int> FillRemotePoolAsync(int purgeGen)
     {
-        var purgeGen = Volatile.Read(ref _purgeGen);
+        if (IsClosed() || purgeGen != Volatile.Read(ref _purgeGen) || !RemoteMediaEnabled()) return -1;
         using var cts = new CancellationTokenSource(RemoteFetchTimeoutMs);
         var (entries, error) = await FetchRemote(cts.Token).ConfigureAwait(false);
         if (error != null || entries == null || entries.Count == 0) return -1;

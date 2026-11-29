@@ -216,14 +216,16 @@ public sealed class WallpaperRemotePoolTests : IDisposable
         var s = CoreSettings.Current;
         (s.MediaSource, s.RemoteMediaConsented) = ("online", true);
         var cached = WriteCacheFile("inflight.jpg");
+        var started1 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate1 = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var desktop = new Desktop();
         var host = NewHost(desktop);
         host.FetchRemote = _ => Batch(RemoteEntry("scrolller/test/in", "https://cdn.scrolller.com/inflight.jpg"));
-        host.DownloadRemote = (_, _, _) => gate1.Task;
+        host.DownloadRemote = (_, _, _) => { started1.TrySetResult(); return gate1.Task; };
 
         // 1. Off-switch (EnforceRemoteMaxAgeAsync(all: true)) discards in-flight downloads and cancels retry.
         Assert.False(await host.ShuffleAsync());
+        await started1.Task;
         Assert.Equal(0, await host.EnforceRemoteMaxAgeAsync(all: true));
         gate1.SetResult(cached);
         await host.RemoteFillTask; await host.WhenIdle;
@@ -246,13 +248,15 @@ public sealed class WallpaperRemotePoolTests : IDisposable
         Assert.Empty(Directory.GetFiles(_tempDir));
 
         // 3. Shutdown deletes in-flight remote files that land after close.
+        var started2 = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var gate2 = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var desktop2 = new Desktop();
         var host2 = NewHost(desktop2);
         host2.FetchRemote = _ => Batch(RemoteEntry("scrolller/test/in2", "https://cdn.scrolller.com/inflight.jpg"));
-        host2.DownloadRemote = (_, _, _) => gate2.Task;
+        host2.DownloadRemote = (_, _, _) => { started2.TrySetResult(); return gate2.Task; };
         s.WallpaperSourceFolder = Path.Combine(_root, "empty2");
         Assert.False(await host2.ShuffleAsync());
+        await started2.Task;
         Assert.True(await host2.ShutdownAsync());
         gate2.SetResult(cached);
         await host2.RemoteFillTask; await host2.WhenIdle;
