@@ -303,14 +303,15 @@ public sealed class FriendsDrawerLookTests
         try
         {
             var cut = Find<Button>(card, "leash-cut");
+            var cutScale = Assert.IsType<ScaleTransform>(cut.RenderTransform);
             var cutRest = cut.Background;
             Assert.Same(FriendsDrawer.Mint, cutRest);
             Hover(cut, true, pointer, card);
             Assert.Same(FriendsDrawer.Mint, cut.Background);
-            Assert.Equal(1.02, Assert.IsType<ScaleTransform>(cut.RenderTransform).ScaleX, 6);
+            Assert.Equal(1.02, cutScale.GetBaseValue(ScaleTransform.ScaleXProperty).GetValueOrDefault(1d), 6);
             Hover(cut, false, pointer, card);
             Assert.Same(cutRest, cut.Background);
-            Assert.Equal(1.0, Assert.IsType<ScaleTransform>(cut.RenderTransform).ScaleX, 6);
+            Assert.Equal(1.0, cutScale.GetBaseValue(ScaleTransform.ScaleXProperty).GetValueOrDefault(1d), 6);
 
             var go = Assert.IsType<Button>(knock.GoButton);
             var goScale = Assert.IsType<ScaleTransform>(go.RenderTransform);
