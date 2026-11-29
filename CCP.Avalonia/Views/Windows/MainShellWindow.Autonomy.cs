@@ -31,6 +31,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     {
         /// <summary>This window's Takeover. Per window so a test's shell never shares one.</summary>
         internal readonly AutonomyScheduler Autonomy = new();
+        internal bool IsAutonomyActionInProgress { get; private set; }
         private int _autonomyStoppedForPanic;
         internal bool AutonomyStoppedForPanic => Volatile.Read(ref _autonomyStoppedForPanic) != 0;
 
@@ -156,6 +157,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             if (!Autonomy.IsEnabled) return;   // stopped while the post was queued
             var previousAutonomy = CompanionCore.AutonomyActionInProgress;
             CompanionCore.AutonomyActionInProgress = () => Autonomy.IsEnabled;
+            IsAutonomyActionInProgress = true;
             try
             {
                 // WPF :961: the HUD cue, every effect but Comment, only on the announce roll (#534: 0% = silent).
@@ -191,7 +193,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                     case AutonomyActionType.SpokenMantra: _ = RequestVoiceCommandAsync(allowCommands: false); break;
                 }
             }
-            finally { CompanionCore.AutonomyActionInProgress = previousAutonomy; }
+            finally { IsAutonomyActionInProgress = false; CompanionCore.AutonomyActionInProgress = previousAutonomy; }
         }
 
         private int _wallpaperGen, _wallpaperStopGen;
