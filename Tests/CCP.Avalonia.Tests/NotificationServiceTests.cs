@@ -58,6 +58,100 @@ public sealed class NotificationServiceTests
         });
     }
 
+    [Fact]
+    public async Task PreAttachToastsReplayStaggeredAndNewToastsWaitTheirTurn()
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+
+            var service = new NotificationService { RemoveLater = (a, _) => a() };
+            var host = new StackPanel();
+            var window = new Window { Width = 600, Height = 400, Content = host };
+            window.Show();
+            try
+            {
+                // Two toasts raised before the window loads (ccp-bugs #1688).
+                service.Show("one", NotificationType.Info, TimeSpan.FromSeconds(30));
+                service.Show("two", NotificationType.Info, TimeSpan.FromSeconds(30));
+                Assert.Empty(host.Children);
+
+                // Attach replays only the first toast immediately; the rest wait on the 900 ms gap.
+                service.AttachHost(host);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "one" }, host.Children.Select(Message));
+
+                // A toast raised while the backlog drains waits its turn behind "two".
+                service.Show("three", NotificationType.Warning, TimeSpan.FromSeconds(30));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "one" }, host.Children.Select(Message));
+
+                // Pump until all three have replayed in order.
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(6);
+                while (host.Children.Count < 3 && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(50);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                Assert.Equal(new[] { "one", "two", "three" }, host.Children.Select(Message));
+
+                // Once drained, a new toast appears immediately without waiting for another replay tick.
+                service.Show("four", NotificationType.Success, TimeSpan.FromSeconds(30));
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "one", "two", "three", "four" }, host.Children.Select(Message));
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public async Task QueuedStickyToastsDeduplicateWhileDraining()
+    {
+        await AvaloniaTestDispatcher.RunAsync(async () =>
+        {
+            if (Application.Current is null)
+                global::ConditioningControlPanel.Avalonia.Program.BuildAvaloniaApp()
+                    .UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+                    .SetupWithoutStarting();
+
+            var key = "stagger-sticky-" + Guid.NewGuid();
+            var service = new NotificationService { RemoveLater = (a, _) => a() };
+            var host = new StackPanel();
+            var window = new Window { Width = 600, Height = 400, Content = host };
+            window.Show();
+            try
+            {
+                service.Show("first", NotificationType.Info, TimeSpan.FromSeconds(30));
+                service.ShowSticky(key, "sticky-once", NotificationType.Info);
+                service.ShowSticky(key, "sticky-dup-before-attach", NotificationType.Info);
+
+                service.AttachHost(host);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Equal(new[] { "first" }, host.Children.Select(Message));
+
+                // Another sticky with the same key while draining must not enqueue a duplicate.
+                service.ShowSticky(key, "sticky-dup-while-draining", NotificationType.Info);
+                service.Show("after-sticky", NotificationType.Info, TimeSpan.FromSeconds(30));
+
+                var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(6);
+                while (host.Children.Count < 3 && DateTime.UtcNow < deadline)
+                {
+                    await Task.Delay(50);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                Assert.Equal(new[] { "first", "sticky-once", "after-sticky" }, host.Children.Select(Message));
+            }
+            finally
+            {
+                ConditioningControlPanel.CoreSettings.Current.DismissedNotificationKeys.Remove(key);
+                window.Close();
+            }
+        });
+    }
+
     private static string Message(Control toast) =>
         ((TextBlock)((Grid)((Border)toast).Child!).Children[0]).Text!;
 

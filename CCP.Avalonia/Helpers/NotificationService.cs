@@ -28,6 +28,17 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         private readonly List<(string message, NotificationType type, TimeSpan? duration, string? key,
             string? actionLabel, Action? action, string? secondaryLabel, Action? secondaryAction)> _pending = new();
         private readonly Dictionary<string, Border> _stickyByKey = new();
+
+        /// <summary>
+        /// Space between toasts replayed after the host attaches (ccp-bugs #1688: everything raised
+        /// before the window loaded landed at once and faded together, too fast to read).
+        /// </summary>
+        internal static readonly TimeSpan ReplayGap = TimeSpan.FromMilliseconds(900);
+        private DispatcherTimer? _replay;
+
+        /// <summary>True while queued toasts are still being replayed: new ones wait their turn.</summary>
+        private bool Queuing => _host == null || _replay != null;
+
         // Test seam: runs the post-fade removal; tests pass (a, _) => a() instead of waiting 220 ms.
         internal Action<Action, TimeSpan> RemoveLater
         {
@@ -40,12 +51,40 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         public void AttachHost(Panel host)
         {
             _host = host;
-            var queue = _pending.ToArray();
-            _pending.Clear();
-            foreach (var (msg, type, dur, key, label, action, secondaryLabel, secondaryAction) in queue)
+            // Replay anything that fired before the host was attached, one at a time.
+            ShowNextPending();
+        }
+
+        private void ShowNextPending()
+        {
+            if (_host == null) return;
+            while (_pending.Count > 0)
             {
-                if (key != null) ShowSticky(key, msg, type, label, action);
-                else Show(msg, type, dur, label, action, secondaryLabel, secondaryAction);
+                var (msg, type, dur, key, label, action, secondaryLabel, secondaryAction) = _pending[0];
+                _pending.RemoveAt(0);
+                if (key != null)
+                {
+                    if (!NotificationDismissals.CanShow(key, CoreSettings.Current.DismissedNotificationKeys)) continue;
+                    ShowStickyInternal(key, msg, type, label, action);
+                }
+                else
+                {
+                    ShowInternal(msg, type, dur ?? TimeSpan.FromSeconds(5), label, action, secondaryLabel, secondaryAction);
+                }
+                break;
+            }
+
+            if (_pending.Count == 0)
+            {
+                _replay?.Stop();
+                _replay = null;
+                return;
+            }
+            if (_replay == null)
+            {
+                _replay = new DispatcherTimer { Interval = ReplayGap };
+                _replay.Tick += (_, _) => ShowNextPending();
+                _replay.Start();
             }
         }
 
@@ -53,13 +92,18 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             string? actionLabel = null, Action? action = null,
             string? secondaryActionLabel = null, Action? secondaryAction = null)
         {
-            if (_host == null) { _pending.Add((message, type, duration, null, actionLabel, action, secondaryActionLabel, secondaryAction)); return; }
+            if (Queuing) { _pending.Add((message, type, duration, null, actionLabel, action, secondaryActionLabel, secondaryAction)); return; }
+            ShowInternal(message, type, duration ?? TimeSpan.FromSeconds(5), actionLabel, action, secondaryActionLabel, secondaryAction);
+        }
 
+        private void ShowInternal(string message, NotificationType type, TimeSpan duration,
+            string? actionLabel, Action? action, string? secondaryActionLabel, Action? secondaryAction)
+        {
             var border = BuildToast(message, type, null, actionLabel, action, secondaryActionLabel, secondaryAction);
-            _host.Children.Add(border);
+            _host!.Children.Add(border);
             border.Opacity = 1; // fades in through the Opacity transition (WPF AnimateIn, 180 ms)
 
-            var timer = new DispatcherTimer { Interval = duration ?? TimeSpan.FromSeconds(5) };
+            var timer = new DispatcherTimer { Interval = duration };
             timer.Tick += (_, _) => { timer.Stop(); FadeOutAndRemove(border); };
             border.Tag = timer;
             timer.Start();
@@ -70,7 +114,12 @@ namespace ConditioningControlPanel.Avalonia.Helpers
             string? actionLabel = null, Action? action = null)
         {
             if (!NotificationDismissals.CanShow(key, CoreSettings.Current.DismissedNotificationKeys)) return;
-            if (_host == null) { _pending.Add((message, type, null, key, actionLabel, action, null, null)); return; }
+            if (Queuing)
+            {
+                // A sticky already waiting with this key is not queued twice.
+                if (!_pending.Exists(p => p.key == key)) _pending.Add((message, type, null, key, actionLabel, action, null, null));
+                return;
+            }
             ShowStickyInternal(key, message, type, actionLabel, action);
         }
 
@@ -79,7 +128,11 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         {
             if (string.IsNullOrWhiteSpace(key)) return;
             if (_stickyByKey.Remove(key, out var border)) FadeOutAndRemove(border);
-            _pending.RemoveAll(p => p.key == key);
+            if (_pending.RemoveAll(p => p.key == key) > 0 && _pending.Count == 0 && _replay != null)
+            {
+                _replay.Stop();
+                _replay = null;
+            }
         }
 
         private void ShowStickyInternal(string key, string message, NotificationType type, string? label, Action? action)
