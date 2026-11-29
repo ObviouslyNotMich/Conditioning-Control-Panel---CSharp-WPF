@@ -1,14 +1,22 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Possession;
 using ConditioningControlPanel.Avalonia.Views.Tabs;
 using ConditioningControlPanel.Avalonia.Views.Windows;
+using ConditioningControlPanel.Models;
 using ConditioningControlPanel.Services;
+using ConditioningControlPanel.Services.Haptics;
+using ConditioningControlPanel.Services.Possession;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Services.Safety;
 using Xunit;
@@ -197,8 +205,11 @@ public class LockdownDoseEngineTests
             {
                 ld.Activate(TimeSpan.FromMinutes(20));
                 shell.EnforceLockdownDoseEngine(true);
-                Assert.False(CoreEngine.IsRunning); // no feature selection on this head yet (#4061 re-cut)
+                Assert.True(CoreEngine.IsRunning); // empty dose now conscripts starter features and starts the engine
+                Assert.Equal(2, LockdownDoseRules.KeysOn(s).Count);
                 ld.Deactivate();
+                Assert.False(CoreEngine.IsRunning);
+                Assert.True(LockdownDoseRules.DoseIsEmpty(s, false));
                 s.FlashEnabled = true;
                 s.LockdownDoseKeeperEnabled = false;
                 Assert.DoesNotContain("starts or restarts the engine", LockdownTabView.LockdownWarning(20, s, false));
@@ -217,6 +228,133 @@ public class LockdownDoseEngineTests
                 Assert.True(CoreEngine.IsRunning);
             }
             finally { ld.Dispose(); CoreEngine.Stop(); LockdownService.Current = null; shell.RequestExit(); }
+            return Task.CompletedTask;
+        });
+    }
+
+    private static void ClearDose(AppSettings s)
+    {
+        s.FlashEnabled = s.SubliminalEnabled = s.SpiralEnabled = s.PinkFilterEnabled = false;
+        s.BouncingTextEnabled = s.BubblesEnabled = s.MandatoryVideosEnabled = s.MindWipeEnabled = false;
+        s.LockCardEnabled = s.BubbleCountEnabled = s.BrainDrainEnabled = s.AudioOnlySession = s.PopQuizEnabled = false;
+        s.CornerGifOverlays.Clear();
+    }
+
+    private static void Frame() { Dispatcher.UIThread.RunJobs(); AvaloniaHeadlessPlatform.ForceRenderTimerTick(); Dispatcher.UIThread.RunJobs(); }
+
+    [Fact]
+    public async Task EmptyDoseConscriptsRestoresSnapshotAndKeepsJournalOnSaveFailure()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureApp();
+            var service = new SettingsService();
+            CoreSettings.ServiceProvider = () => service;
+            var s = CoreSettings.Current;
+            var journal = Path.Combine(CorePaths.UserData, "lockdown-dose.json");
+            if (File.Exists(journal)) File.Delete(journal);
+            ClearDose(s);
+            s.LockdownDoseKeeperEnabled = true; s.LockdownPossessionEnabled = false;
+            var ld = LockdownService.Current = new LockdownService();
+            var escapes = new List<string>(); ld.EscapeAttempted += a => escapes.Add(a.Kind);
+            var shell = new MainShellWindow(); shell.Show();
+            try
+            {
+                ld.Activate(TimeSpan.FromMinutes(20));
+                shell.EnforceLockdownDoseEngine(true);
+                Assert.True(CoreEngine.IsRunning);
+                var picked = LockdownDoseRules.KeysOn(s);
+                Assert.Equal(2, picked.Count);
+                Assert.True(File.Exists(journal)); Assert.False(File.Exists(journal + ".tmp"));
+                var savedJson = File.ReadAllText(journal);
+                foreach (var k in picked) Assert.Contains(k, savedJson);
+                ld.Deactivate();
+                Assert.False(CoreEngine.IsRunning); Assert.True(LockdownDoseRules.DoseIsEmpty(s, false)); Assert.False(File.Exists(journal));
+
+                // Pre-lockdown snapshot is preserved on exit; mid-lockdown starve trips once and conscripts after grace.
+                s.FlashEnabled = true; shell.StartEngine();
+                ld.Activate(TimeSpan.FromMinutes(20));
+                s.FlashEnabled = false;
+                for (var i = 0; i < 5; i++) shell.EnforceLockdownDoseEngine(false);
+                Assert.Single(escapes, EscapeKinds.Starve); Assert.True(LockdownDoseRules.DoseIsEmpty(s, false));
+                shell.EnforceLockdownDoseEngine(false);
+                var round1 = LockdownDoseRules.KeysOn(s);
+                Assert.Equal(2, round1.Count); Assert.Contains("flash", round1);
+                var borrowed = Assert.Single(round1, k => k != "flash");
+                Assert.True(File.Exists(journal));
+                var json2 = File.ReadAllText(journal);
+                Assert.DoesNotContain("\"flash\"", json2); Assert.Contains(borrowed, json2);
+
+                // If persisting restored flags fails on deactivation, keep the recovery journal on disk.
+                service.SealForReset();
+                ld.Deactivate();
+                Assert.True(s.FlashEnabled); Assert.False(MainShellWindow.IsWallFeatureOn(borrowed)); Assert.True(File.Exists(journal));
+            }
+            finally
+            {
+                service.UnsealAfterFailedReset(); CoreSettings.ServiceProvider = null;
+                if (File.Exists(journal)) File.Delete(journal);
+                ld.Dispose(); CoreEngine.Stop(); LockdownService.Current = null; shell.RequestExit();
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    [Fact]
+    public async Task ConscriptionPulsesPossessionEdgesOnlyWhenHauntingAndPicking()
+    {
+        await AvaloniaTestDispatcher.RunAsync(() =>
+        {
+            EnsureApp();
+            var service = new SettingsService(); CoreSettings.ServiceProvider = () => service;
+            var s = CoreSettings.Current;
+            s.Welcomed = s.HasAcceptedAgeVerification = s.LockdownPossessionIntroSeen = true;
+            s.MotionLevel = MotionLevel.Full; s.LockdownPhotosafe = false; s.LockdownDoseKeeperEnabled = true;
+            var priorPost = CoreDispatch.PostProvider; CoreDispatch.PostProvider = a => Dispatcher.UIThread.Post(a);
+            var ld = LockdownService.Current = new LockdownService();
+            var director = new PossessionDirector(ld, Array.Empty<IPossessionEffect>(), PossessionAvaloniaHead.CreateDirectorHead());
+            AvApp.Possession = director;
+            var frames = new FakeFrames();
+            var shell = new MainShellWindow { PossessionFramesOverride = frames };
+            var journal = Path.Combine(CorePaths.UserData, "lockdown-dose.json");
+            try
+            {
+                shell.Show(); Frame();
+
+                // 1. Haunting + empty dose conscription pulses edges at strength 0.8.
+                ClearDose(s); s.LockdownPossessionEnabled = true;
+                ld.Activate(TimeSpan.FromMinutes(20)); Frame();
+                Assert.True(director.IsHaunting); Assert.Empty(shell.PossessionGhostLayer!.Children.OfType<Border>());
+                shell.EnforceLockdownDoseEngine(true); Dispatcher.UIThread.RunJobs();
+                var pulse = Assert.Single(shell.PossessionGhostLayer!.Children.OfType<Border>());
+                frames.Frame(TimeSpan.FromMilliseconds(100)); frames.Frame(TimeSpan.FromMilliseconds(300));
+                Assert.Equal(0.8, pulse.Opacity, 2);
+                ld.Deactivate(); Frame();
+
+                // 2. Haunting + non-empty dose starts engine without conscription or edge pulse.
+                ClearDose(s); s.FlashEnabled = true; s.LockdownPossessionEnabled = true;
+                ld.Activate(TimeSpan.FromMinutes(20)); Frame();
+                Assert.True(director.IsHaunting);
+                shell.EnforceLockdownDoseEngine(true); Dispatcher.UIThread.RunJobs();
+                Assert.True(CoreEngine.IsRunning); Assert.Empty(shell.PossessionGhostLayer!.Children.OfType<Border>());
+                ld.Deactivate(); Frame();
+
+                // 3. Possession off + empty dose conscripts without pulsing edges.
+                ClearDose(s); s.LockdownPossessionEnabled = false;
+                ld.Activate(TimeSpan.FromMinutes(20)); Frame();
+                Assert.False(director.IsHaunting);
+                shell.EnforceLockdownDoseEngine(true); Dispatcher.UIThread.RunJobs();
+                Assert.True(CoreEngine.IsRunning); Assert.Equal(2, LockdownDoseRules.KeysOn(s).Count);
+                Assert.Empty(shell.PossessionGhostLayer!.Children.OfType<Border>());
+                ld.Deactivate(); Frame();
+            }
+            finally
+            {
+                AvApp.Possession = null; director.Dispose(); ld.Dispose(); CoreEngine.Stop();
+                LockdownService.Current = null; CoreDispatch.PostProvider = priorPost; CoreSettings.ServiceProvider = null;
+                if (File.Exists(journal)) File.Delete(journal);
+                shell.RequestExit();
+            }
             return Task.CompletedTask;
         });
     }
