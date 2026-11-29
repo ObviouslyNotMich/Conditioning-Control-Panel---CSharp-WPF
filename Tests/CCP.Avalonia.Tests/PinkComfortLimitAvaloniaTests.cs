@@ -194,6 +194,172 @@ public sealed class PinkComfortLimitAvaloniaTests
         }
     }
 
+    [Fact]
+    public Task The_performance_controls_clamp_range_and_repaint_a_live_tint() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new ConditioningControlPanel.Services.SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var (skip, query, hold) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold);
+        Window? w = null;
+        try
+        {
+            PinkFilterOverlay.Stop();
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            PinkFilterOverlay.PulseHold = true;
+            ScreenList.QueryOverride = _ => new[] { Screen() };
+            (s.PinkFilterEnabled, s.GentleVisuals, s.PinkFilterOpacity) = (true, false, 40);
+            (s.PinkComfortLimitOn, s.PinkComfortLimitPct) = (false, 10);
+
+            var section = new PerformanceSettingsSection();
+            w = new Window { Content = section, Width = 700, Height = 1400 };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            PinkFilterOverlay.Refresh(w);
+            var tint = Assert.Single(PinkFilterOverlay.Shown);
+            Assert.Equal((byte)102, PaintedAlpha(tint));
+
+            var box = section.FindControl<CheckBox>("ChkPinkComfortLimit")!;
+            var slider = section.FindControl<Slider>("SliderPinkComfortLimit")!;
+            var label = section.FindControl<TextBlock>("TxtPinkComfortLimit")!;
+            Assert.Equal(5, slider.Minimum);
+            Assert.Equal(50, slider.Maximum);
+            Assert.Equal(10, slider.Value);
+
+            box.IsChecked = true;
+            Assert.Equal((byte)25, PaintedAlpha(tint));
+
+            slider.Value = 25;
+            Assert.Equal(25, s.PinkComfortLimitPct);
+            Assert.Equal("25%", label.Text);
+            Assert.Equal((byte)63, PaintedAlpha(tint));
+
+            box.IsChecked = false;
+            Assert.Equal((byte)102, PaintedAlpha(tint));
+        }
+        finally
+        {
+            PinkFilterOverlay.Stop();
+            w?.Close();
+            (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold) = (skip, query, hold);
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_pink_page_slider_boundary_toggles_the_clip_note() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new ConditioningControlPanel.Services.SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        Window? w = null;
+        try
+        {
+            (s.PinkComfortLimitOn, s.PinkComfortLimitPct, s.PinkFilterOpacity) = (true, 15, 10);
+            var page = new PinkFilterFeatureControl();
+            w = new Window { Content = page, Width = 900, Height = 1400 };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+
+            var slider = page.FindControl<Slider>("SliderOpacity")!;
+            var note = page.FindControl<TextBlock>("TxtComfortClip")!;
+            Assert.False(note.IsVisible);
+
+            slider.Value = 15;   // equal to the limit: still not clipping
+            Assert.False(note.IsVisible);
+
+            slider.Value = 16;   // above the limit: note shows with the cap percentage
+            Assert.True(note.IsVisible);
+            Assert.Contains("15", note.Text);
+
+            slider.Value = 15;
+            Assert.False(note.IsVisible);
+        }
+        finally
+        {
+            w?.Close();
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task The_rendered_steam_fog_and_constructor_tint_obey_the_comfort_cap() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var provider = CoreSettings.ServiceProvider;
+        var settings = new ConditioningControlPanel.Services.SettingsService();
+        CoreSettings.ServiceProvider = () => settings;
+        var s = settings.Current;
+        var (skip, query, hold) = (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold);
+        var host = new Window();
+        try
+        {
+            SteamOverlay.Seed();
+            PinkFilterOverlay.Stop();
+            PinkFilterOverlay.SkipPlatformChecksForTests = true;
+            PinkFilterOverlay.PulseHold = true;
+            ScreenList.QueryOverride = _ => new[] { Screen() };
+            (s.PinkFilterEnabled, s.GentleVisuals, s.PinkFilterOpacity) = (true, false, 40);
+            (s.PinkComfortLimitOn, s.PinkComfortLimitPct) = (true, 10);
+
+            // Parameterless TintOverlayWindow ctor (--render-all) obeys the comfort limit too.
+            var previewTint = new TintOverlayWindow();
+            Assert.Equal((byte)25, PaintedAlpha(previewTint));
+
+            s.PinkComfortLimitOn = false;
+            host.Show();
+            PinkFilterOverlay.Refresh(host);
+            var tint = Assert.Single(PinkFilterOverlay.Shown);
+
+            ConditioningControlPanel.Services.Super.SuperStageHost.SteamSurface(true);
+            var fog = Assert.IsType<SteamCanvas>(tint.Content);
+            ConditioningControlPanel.Services.Super.SuperStageHost.Stage.SteamOn = true;
+            var rect = new System.Drawing.Rectangle(0, 0, 800, 600);
+            var field = ConditioningControlPanel.Services.Super.SuperStageHost.Stage.Field(rect.ToString(), rect.X, rect.Y, rect.Width, rect.Height);
+            Array.Fill(field.Fog, 1f);
+
+            byte maxOff = MaxRenderedAlpha(fog);
+            Assert.True(maxOff > 100, $"Expected thick uncapped V2 fog alpha > 100, got {maxOff}");
+
+            // Turning the limit on caps SteamCanvas.Draw immediately, even before the next Look tick.
+            s.PinkComfortLimitOn = true;
+            s.PinkComfortLimitPct = 10;
+            byte maxOn = MaxRenderedAlpha(fog);
+            Assert.True(maxOn > 0, "Expected capped fog to still render");
+            Assert.True(maxOn <= 38, $"Expected 10% capped fog alpha <= 38, got {maxOn}");
+            Assert.True(maxOn < maxOff / 3, $"Expected capped fog ({maxOn}) well below uncapped ({maxOff})");
+        }
+        finally
+        {
+            ConditioningControlPanel.Services.Super.SuperStageHost.Stop();
+            PinkFilterOverlay.Stop();
+            host.Close();
+            (PinkFilterOverlay.SkipPlatformChecksForTests, ScreenList.QueryOverride, PinkFilterOverlay.PulseHold) = (skip, query, hold);
+            CoreSettings.ServiceProvider = provider;
+        }
+        return Task.CompletedTask;
+    });
+
+    private static byte MaxRenderedAlpha(SteamCanvas fog)
+    {
+        using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(800, 600, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
+        surface.Canvas.Clear(SkiaSharp.SKColors.Transparent);
+        fog.Draw(surface.Canvas);
+        using var pix = surface.PeekPixels();
+        var span = pix.GetPixelSpan();
+        byte max = 0;
+        for (int i = 3; i < span.Length; i += 4)
+            if (span[i] > max) max = span[i];
+        return max;
+    }
+
     private static string RepoRoot([CallerFilePath] string here = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(here)!, "..", ".."));
 }
