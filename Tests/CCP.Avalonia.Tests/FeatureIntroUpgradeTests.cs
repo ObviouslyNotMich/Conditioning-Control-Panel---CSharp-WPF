@@ -560,6 +560,27 @@ public sealed class FeatureIntroUpgradeTests
             Dispatcher.UIThread.RunJobs();
             Assert.Empty(shell.OwnedWindows.OfType<FeatureIntroPopup>());
             Assert.False(actionRan);
+
+            // Positive control: without panic, clicking the CTA executes OnAction once.
+            var normalCalls = 0;
+            FeatureIntros.All[actionKey] = new FeatureIntroContent
+            {
+                Key = actionKey,
+                Title = "Test",
+                Tagline = "Test",
+                Bullets = new[] { "Bullet" },
+                ActionLabel = "Go",
+                OnAction = () => normalCalls++,
+            };
+            CoreSettings.Current.SeenFeatureIntros.Remove(actionKey);
+            FeatureIntroPopup.ResetForTests();
+            FeatureIntroPopup.ShowIfFirstTime(actionKey, shell, null);
+            Dispatcher.UIThread.RunJobs();
+            var normalPopup = Assert.Single(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            normalPopup.FindControl<Button>("BtnAction")!.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Empty(shell.OwnedWindows.OfType<FeatureIntroPopup>());
+            Assert.Equal(1, normalCalls);
         }
         finally
         {
