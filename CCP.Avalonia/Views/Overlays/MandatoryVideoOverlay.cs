@@ -93,6 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private static readonly List<object> _quarantinedPlayback = new();
         internal int StopGraceMs { get; set; } = 5000; // WPF: 1 s plus 4 s straggler grace
         private IMandatoryPlayback? _playback;
+        private double _primaryDurationSeconds;
         private Task? _pendingStop;
         private LibVLC? _pendingStopOwner, _playingEngine, _videoEngine;
         private bool _engineUnusable;
@@ -207,6 +208,31 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         internal IReadOnlyList<Window> Messages => _messages;
         internal VlcFrameSink? Sink => _sink;
         internal bool PlaybackActive => _playback != null;
+
+        /// <summary>WPF VideoService.GetPrimaryDurationSeconds (:580): length of the active primary clip in seconds, or 0.</summary>
+        public double GetPrimaryDurationSeconds()
+        {
+            try
+            {
+                if (!_closing)
+                {
+                    var playback = Volatile.Read(ref _playback);
+                    if (playback != null && (playback is not NativeMandatoryPlayback || Dispatcher.UIThread.CheckAccess()))
+                    {
+                        var len = playback.Length;
+                        if (len > 0)
+                        {
+                            var sec = len / 1000.0;
+                            Volatile.Write(ref _primaryDurationSeconds, sec);
+                            return sec;
+                        }
+                    }
+                }
+                var cached = Volatile.Read(ref _primaryDurationSeconds);
+                return cached > 0 && double.IsFinite(cached) ? cached : 0;
+            }
+            catch { return 0; }
+        }
         internal Func<IMandatoryPlayback>? RoutedPlaybackForTests { get; set; }
         internal int LiveTargets => _targets.Count;
         internal IEnumerable<Target> GazeTargets => _gracePaused ? Enumerable.Empty<Target>() : _targets.AsEnumerable().Reverse();
@@ -336,6 +362,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             FirstFrameMs = -1;
             _floatingOnScreen = false;
             _watchedMs = 0;
+            Volatile.Write(ref _primaryDurationSeconds, 0);
             _cutClock = CoreSettings.Current.VideoMaxDurationSeconds > 0 || Scheduler.RandomSegmentSeconds > 0 ? new VideoPlaybackClock() : null;
             _cutStartChosen = false;
             FillMs = FillCount = 0;
@@ -449,6 +476,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 _refreshFloating?.Invoke();
             } });
             _player.Paused += (_, _) => Dispatcher.UIThread.Post(() => { if (_player == live) _refreshFloating?.Invoke(); });
+            _player.LengthChanged += (_, e) =>
+            {
+                if (_player != live || e.Length <= 0) return;
+                Volatile.Write(ref _primaryDurationSeconds, e.Length / 1000.0);
+            };
             _player.TimeChanged += (_, e) =>
             {
                 if (_player != live) return;
@@ -948,10 +980,15 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (_gracePaused || _playback == null || !Scheduler.IsPlaying) return;
             // WPF StartSafetyTimer (VideoService.cs:6838-6870): once the length is known, length + 5 s of
             // wall clock; the timer keeps running through a voice pause, so a held clip still ends.
-            if (!_safetyLengthArmed && _playback.Length > 0)
+            if (_playback.Length > 0)
             {
-                SafetyDeadline.Arm(Now, _playback.Length / 1000.0);
-                _safetyLengthArmed = true;
+                var lenSec = _playback.Length / 1000.0;
+                Volatile.Write(ref _primaryDurationSeconds, lenSec);
+                if (!_safetyLengthArmed)
+                {
+                    SafetyDeadline.Arm(Now, lenSec);
+                    _safetyLengthArmed = true;
+                }
             }
             var enhanced = EnhancementOwnsLength(_playback.Length / 1000.0);
             if (SafetyDeadline.Expired(Now))
@@ -1512,6 +1549,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var media = _media;
                 var sink = _sink;
                 _playback = null;
+                Volatile.Write(ref _primaryDurationSeconds, 0);
                 _browser = null;
                 CloseControlHosts();
                 _player = null;

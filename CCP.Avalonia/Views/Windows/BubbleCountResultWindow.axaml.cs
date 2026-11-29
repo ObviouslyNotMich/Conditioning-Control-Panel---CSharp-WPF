@@ -167,8 +167,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <c>onComplete(false)</c>: on this head empty means "no topology reported", not "no
         /// display".</para>
         /// </summary>
+        /// <summary>Remote Control v2 preview: the count being asked for and the last answer typed.</summary>
+        internal static int? LastCorrectAnswer { get; private set; }
+        internal static int? LastAnswer { get; private set; }
+
         public static void ShowOnAllMonitors(int correctAnswer, bool strictMode, Action<bool> onComplete)
         {
+            LastCorrectAnswer = correctAnswer;
+            LastAnswer = null;
             _allWindows.Clear();
             _sharedInput = "";
 
@@ -288,6 +294,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 return;
             }
 
+            LastAnswer = answer;
             if (answer == _correctAnswer)
             {
                 // Correct! XP scaled by video duration.
@@ -451,6 +458,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         public static void ForceCloseAll()
         {
+            LastCorrectAnswer = null;
+            LastAnswer = null;
             foreach (var window in _allWindows.ToArray())
             {
                 window._isCompleted = true;
