@@ -1,0 +1,7 @@
+# Row Decision: s12-leash-drawer-owner (2026-11-29)
+
+- Commit: `439fc955e22713d62af5495e263b5b390a2315d8` on branch `agy/s12-leash-drawer-owner` (from `origin/sync/73-linux` at `ab1886865d`).
+- Dynamic `OwnerWindow` capture: as of `ab1886865d`, `FriendsRailChip.cs:87` assigns `Drawer.OwnerWindow` after `new FriendsDrawer(service)` returns at line 44. Passing `() => OwnerWindow()` from `FriendsDrawer.cs:122` into `LeashTabView` ensures the post-construction assignment is observed when Look or Help opens.
+- Headless Popup caveat: in Avalonia Headless, `AvaloniaHeadlessWindowImpl.CreatePopup()` returns `null`, so `Popup` uses `OverlayPopupHost` inside the host window's `OverlayLayer` where `TopLevel.GetTopLevel(drawer)` returns the host window rather than a non-Window `PopupRoot`. Headless tests for PopupRoot ownership need both a non-Window `TopLevel` case (`TopLevel.GetTopLevel(section) as Window == null`) and an open `FriendsRailChip` Popup with a reassigned `Drawer.OwnerWindow`.
+- Out-of-scope follow-ups noted for future lanes: `LeashHolderCard.cs:106,340` (`ShowIntro` and replay snap) and `FriendLeashOffer.cs:177` (`ShowIntro`) also read `TopLevel.GetTopLevel(this) as Window` inside the rail drawer Popup.
+- On 2026-11-29, verifier (`fa4100a66fd98eaaef40c02cd29ecbcf`) returned ACCEPT (`LeashDrawerOwnerTests` 4/4 pass) and coordinator pushed `439fc955e22713d62af5495e263b5b390a2315d8` to `fork/agy/s12-leash-drawer-owner`.
