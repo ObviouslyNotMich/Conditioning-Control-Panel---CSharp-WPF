@@ -21,6 +21,7 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+                    xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
                     xmlns:theme="clr-namespace:ConditioningControlPanel.Avalonia.Theme">
 
   <!-- MainWindow.xaml:525 -->
@@ -82,6 +83,15 @@
        ink, was 14 SemiBold PinkSoft); every SectionHeader user follows. -->
   <ControlTheme x:Key="SectionHeader" TargetType="TextBlock" BasedOn="{StaticResource Type.SectionHeader}">
     <Setter Property="Margin" Value="0,0,0,8"/>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:617 (Readable Rows, 01e0db3b04): Settings card title in the fold-header look
+       (22 SemiBold Fredoka, wraps) so it leads its 16 Bold rows; the card keeps its own Foreground. -->
+  <ControlTheme x:Key="SettingsCardTitle" TargetType="TextBlock" BasedOn="{StaticResource SectionHeader}">
+    <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Fredoka}"/>
+    <Setter Property="FontSize" Value="22"/>
+    <Setter Property="FontWeight" Value="SemiBold"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
   </ControlTheme>
 
   <!-- WPF MainWindow.xaml:22: one implicit tooltip theme. No Effect/offscreen layer;
@@ -1226,6 +1236,18 @@
       <Setter Property="Data" Value="M 0 0 L 3.5 3.5 L 7 0"/>
       <Setter Property="StrokeThickness" Value="1.5"/>
     </Style>
+  </ControlTheme>
+
+  <!-- MainWindow.xaml:1454 (Readable Rows, 5c44e69cb3 + cc6f0aa976): the ComboBox of a rows-look
+       option row shows its value in 14 Bold Nunito (TextLight) and auto-widens via RowComboFit.
+       BasedOn DarkComboBoxStyle keeps the full InputComboBoxTheme template so it never draws blank. -->
+  <ControlTheme x:Key="RowComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource DarkComboBoxStyle}">
+    <Setter Property="Foreground" Value="{DynamicResource TextLightBrush}"/>
+    <Setter Property="FontFamily" Value="{x:Static rows:RowFonts.Nunito}"/>
+    <Setter Property="FontSize" Value="14"/>
+    <Setter Property="FontWeight" Value="Bold"/>
+    <Setter Property="MinHeight" Value="28"/>
+    <Setter Property="rows:RowComboFit.Fit" Value="True"/>
   </ControlTheme>
 
   <!-- The default Expander = WPF's stock Aero2 one, which every unstyled WPF Expander wears (webcam

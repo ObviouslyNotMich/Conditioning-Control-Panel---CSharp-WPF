@@ -109,5 +109,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
         public const double UnitSize = 11;
         /// <summary>Emblem box beside a label.</summary>
         public const double EmblemSize = 34;
+        /// <summary>A door list entry's caption (<see cref="DoorLabel"/>): the row label's size.</summary>
+        public const double DoorSize = LabelSize;
     }
 }
