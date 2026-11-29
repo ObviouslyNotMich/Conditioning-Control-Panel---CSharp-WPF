@@ -19,8 +19,8 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
     /// <c>GetStillOnReactionAsync</c> first when <c>AiChatEnabled</c> and the AI is available, and
     /// falls back to the preset line. That legacy call carries the app name and page title, which the
     /// consent only admits to with Awareness v2 off (<c>awareness_consent_leaves_body_legacy</c>);
-    /// with v2 on WPF's arbiter speaks instead and titles stay local. This head has no v2 observer,
-    /// so with v2 on it says the preset and nothing leaves (<see cref="MaySendToAi"/>,
+    /// with v2 on the arbiter speaks instead and titles stay local; without an attached v2 observer
+    /// legacy falls back to the preset and nothing leaves (<see cref="MaySendToAi"/>,
     /// docs/avalonia-decisions.html). The deny list and incognito drop run in the poll, before any
     /// event. An AI line is <see cref="GigglePriority"/>, a preset queues through <see cref="Giggle"/>
     /// (WPF Reactions.cs:145-153, 261-264).</para>
@@ -102,6 +102,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             try
             {
+                if (AwarenessV2Routing.IsActive) return;
                 if (!MayReact(e.Category) || !App.WindowAwareness.CanReact() || _activityAiInFlight) return;
 
                 string displayName = string.IsNullOrEmpty(e.ServiceName) ? e.DetectedName : e.ServiceName;
@@ -138,6 +139,7 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
         {
             try
             {
+                if (AwarenessV2Routing.IsActive) return;
                 if (!MayReact(e.Category) || !App.WindowAwareness.CanStillOnReact() || _stillOnAiInFlight) return;
 
                 var duration = App.WindowAwareness.CurrentActivityDuration;
@@ -168,13 +170,27 @@ namespace ConditioningControlPanel.Avalonia.Views.AvatarTube
             catch (Exception ex) { Log.Warning(ex, "OnStillOnActivity handler failed"); }
         }
 
+        private static int _awarenessSpeechStopGeneration;
+
+        /// <summary>Invalidates queued awareness v2 speech posted to the UI dispatcher when the
+        /// observer stops, panics, or tears down on exit.</summary>
+        internal static void InvalidateQueuedAwarenessSpeech() =>
+            System.Threading.Interlocked.Increment(ref _awarenessSpeechStopGeneration);
+
         /// <summary>WPF Reactions.cs:287 SpeakAwarenessLine: Awareness v2's delivery, called by the arbiter through
         /// <c>AvatarAwarenessSpeaker</c> after every gate said yes, so it holds none. Rare and up double bounce.</summary>
         public void SpeakAwarenessLine(string text, bool doubleBounce)
         {
-            if (string.IsNullOrWhiteSpace(text)) return;
+            if (_avatarSetsClosed || App.AwarenessObserverHost is { IsRunning: false } || string.IsNullOrWhiteSpace(text)) return;
+            var stopGen = System.Threading.Volatile.Read(ref _speechStopGeneration);
+            var awarenessGen = System.Threading.Volatile.Read(ref _awarenessSpeechStopGeneration);
             RunOnAvatar(() =>
             {
+                if (_avatarSetsClosed
+                    || App.AwarenessObserverHost is { IsRunning: false }
+                    || stopGen != System.Threading.Volatile.Read(ref _speechStopGeneration)
+                    || awarenessGen != System.Threading.Volatile.Read(ref _awarenessSpeechStopGeneration))
+                    return;
                 try
                 {
                     if (doubleBounce) PlayDoubleBounce();

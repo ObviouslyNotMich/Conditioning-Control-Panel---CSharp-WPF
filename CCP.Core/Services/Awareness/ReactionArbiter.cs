@@ -81,6 +81,7 @@ namespace ConditioningControlPanel.Services.Awareness
         public async Task<ArbiterDecision> SubmitAsync(ContextFrame frame, CancellationToken cancellationToken = default)
         {
             if (frame == null) return Log(null, ArbiterDecision.Silent("null-frame"));
+            if (cancellationToken.IsCancellationRequested) return Log(frame, ArbiterDecision.Silent("cancelled"));
 
             // The adult cluster has its own reaction toggle, and an unreadable settings object is not
             // permission. Fails closed: no toggle, no joke about that cluster (doc 02 §6.1).
@@ -92,6 +93,9 @@ namespace ConditioningControlPanel.Services.Awareness
 
             try
             {
+                if (cancellationToken.IsCancellationRequested)
+                    return Log(frame, ArbiterDecision.Silent("cancelled"));
+
                 var now = _clock();
                 bool wantsLlm = frame.Tier >= RarityTier.Uncommon;
 
@@ -103,11 +107,15 @@ namespace ConditioningControlPanel.Services.Awareness
                     // Doc 02 §5.1: over-budget or floored LLM degrades to the free, instant tier. The
                     // bark gate is a different question (no 90s LLM floor), so ask it rather than
                     // assuming the answer.
-                    return Log(frame, TryBark(frame, llmGate));
+                    return Log(frame, TryBark(frame, llmGate, cancellationToken));
                 }
 
                 var reason = wantsLlm ? "llm-unavailable" : "common-tier";
-                return Log(frame, TryBark(frame, reason));
+                return Log(frame, TryBark(frame, reason, cancellationToken));
+            }
+            catch (OperationCanceledException)
+            {
+                return Log(frame, ArbiterDecision.Silent("cancelled"));
             }
             catch (Exception ex)
             {
@@ -133,6 +141,9 @@ namespace ConditioningControlPanel.Services.Awareness
 
         private async Task<ArbiterDecision> RunLlmAsync(ContextFrame frame, CancellationToken cancellationToken)
         {
+            if (cancellationToken.IsCancellationRequested)
+                return ArbiterDecision.Silent("cancelled");
+
             AwarenessReply reply;
             try
             {
@@ -145,6 +156,14 @@ namespace ConditioningControlPanel.Services.Awareness
                 // and an abandoned delay must not sit on the timer queue.
                 try { cts.Cancel(); } catch { /* already disposed race */ }
 
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    // Observe any fault on a cancelled call so it cannot become an unobserved exception.
+                    _ = call.ContinueWith(static t => _ = t.Exception,
+                        CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+                    return ArbiterDecision.Silent("cancelled");
+                }
+
                 if (!ReferenceEquals(finished, call))
                 {
                     // The abandoned call is never awaited, so observe its fault explicitly — an
@@ -153,20 +172,25 @@ namespace ConditioningControlPanel.Services.Awareness
                         CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
 
                     Serilog.Log.Debug("[AWARE] llm timed out after {Seconds}s", (int)_llmTimeout.TotalSeconds);
-                    return FallbackBark(frame, "llm-timeout");
+                    return FallbackBark(frame, "llm-timeout", cancellationToken);
                 }
 
                 reply = await call.ConfigureAwait(false) ?? AwarenessReply.Empty;
             }
             catch (OperationCanceledException)
             {
-                return FallbackBark(frame, "llm-cancelled");
+                return ArbiterDecision.Silent("cancelled");
             }
             catch (Exception ex)
             {
+                if (cancellationToken.IsCancellationRequested)
+                    return ArbiterDecision.Silent("cancelled");
                 Serilog.Log.Warning(ex, "ReactionArbiter: awareness line request failed");
-                return FallbackBark(frame, "llm-error");
+                return FallbackBark(frame, "llm-error", cancellationToken);
             }
+
+            if (cancellationToken.IsCancellationRequested)
+                return ArbiterDecision.Silent("cancelled");
 
             // [PASS]: she had nothing good. Deliver nothing, spend nothing, say so in the log. The
             // "refund" is structural — no cooldown was burned to get here.
@@ -191,7 +215,7 @@ namespace ConditioningControlPanel.Services.Awareness
                         AwarenessText.SanitizeId(frame.AppId));
                     return ArbiterDecision.Silent("stale");
                 }
-                return FallbackBark(frame, "llm-empty");
+                return FallbackBark(frame, "llm-empty", cancellationToken);
             }
 
             // The gate was asked before the call; the call took up to eight seconds. Anything may have
@@ -207,8 +231,11 @@ namespace ConditioningControlPanel.Services.Awareness
                 return ArbiterDecision.Silent(Gate("raced", raced));
             }
 
+            if (cancellationToken.IsCancellationRequested)
+                return ArbiterDecision.Silent("cancelled");
+
             if (_speaker == null || !_speaker.TrySpeakLine(text!, frame.Tier))
-                return FallbackBark(frame, "no-mouth");
+                return FallbackBark(frame, "no-mouth", cancellationToken);
 
             var now = _clock();
             NoteDelivered(ReactionSource.AwarenessLlm, frame.AppId, now);
@@ -219,14 +246,18 @@ namespace ConditioningControlPanel.Services.Awareness
         /// <summary>
         /// The one and only fallback. Reached from the timeout, failure, empty and refusal paths, each
         /// of which returns straight afterwards — so a frame can produce a bark instead of a line, but
-        /// never as well as one.
+        /// never as well as one. Never fires once the caller's request has been cancelled.
         /// </summary>
-        private ArbiterDecision FallbackBark(ContextFrame frame, string reason) => TryBark(frame, reason);
+        private ArbiterDecision FallbackBark(ContextFrame frame, string reason, CancellationToken cancellationToken) =>
+            cancellationToken.IsCancellationRequested ? ArbiterDecision.Silent("cancelled") : TryBark(frame, reason, cancellationToken);
 
         // ===================== the bark leg =====================
 
-        private ArbiterDecision TryBark(ContextFrame frame, string reason)
+        private ArbiterDecision TryBark(ContextFrame frame, string reason, CancellationToken cancellationToken)
         {
+            if (cancellationToken.IsCancellationRequested)
+                return ArbiterDecision.Silent("cancelled");
+
             var now = _clock();
 
             if (!_cooldowns.CanSpeak(ReactionSource.Bark, frame.AppId, now, out var gate))

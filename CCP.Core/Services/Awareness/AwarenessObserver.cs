@@ -91,7 +91,7 @@ namespace ConditioningControlPanel.Services.Awareness
         // they were doing six seconds after telling her to stop.
         private CancellationTokenSource? _lifetime;
 
-        private bool _running;
+        private volatile bool _running;
         private bool _disposed;
         private int _tickInFlight;
         private int _tickCount;
@@ -426,16 +426,40 @@ namespace ConditioningControlPanel.Services.Awareness
             _lastTickAt = _clock();
         }
 
+        private bool TryCaptureLifetimeToken(out CancellationToken token)
+        {
+            var lifetime = _lifetime;
+            if (lifetime == null)
+            {
+                token = CancellationToken.None;
+                return true;
+            }
+            try
+            {
+                token = lifetime.Token;
+                return !token.IsCancellationRequested;
+            }
+            catch (ObjectDisposedException)
+            {
+                token = new CancellationToken(canceled: true);
+                return false;
+            }
+        }
+
         /// <summary>
         /// Publishes a cut frame. The pipeline calls this at the end of its run; it is public rather
         /// than private so the arbiter and prompt packages can drive the whole chain from a synthetic
         /// frame in tests without a foreground window.
         /// </summary>
-        public void PublishFrame(ContextFrame frame) => PublishFrame(frame, null);
-
-        private void PublishFrame(ContextFrame frame, TrendDerivation? trends)
+        public void PublishFrame(ContextFrame frame)
         {
-            if (frame == null) return;
+            if (!TryCaptureLifetimeToken(out var token)) return;
+            PublishFrame(frame, null, token);
+        }
+
+        private void PublishFrame(ContextFrame frame, TrendDerivation? trends, CancellationToken token)
+        {
+            if (frame == null || token.IsCancellationRequested) return;
 
             _lastFrame = frame;
 
@@ -460,15 +484,16 @@ namespace ConditioningControlPanel.Services.Awareness
                 Log.Warning(ex, "AwarenessObserver: a FrameCut subscriber threw");
             }
 
-            _ = SubmitAsync(frame, trends);
+            _ = SubmitAsync(frame, trends, token);
         }
 
-        private async Task SubmitAsync(ContextFrame frame, TrendDerivation? trends)
+        private async Task SubmitAsync(ContextFrame frame, TrendDerivation? trends, CancellationToken token)
         {
             try
             {
-                var token = _lifetime?.Token ?? CancellationToken.None;
+                if (token.IsCancellationRequested) return;
                 var decision = await _arbiter.SubmitAsync(frame, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
 
                 // The one-shot trend guards burn HERE, on an actual delivery — not when the trend was
                 // derived. A frame gated by the global gap, starved by the hourly budget, refused as
@@ -549,8 +574,10 @@ namespace ConditioningControlPanel.Services.Awareness
 
             try
             {
+                if (!TryCaptureLifetimeToken(out var token)) return;
                 var candidate = Observe(now);
-                if (candidate != null) await CutFrameAsync(candidate, now).ConfigureAwait(false);
+                if (candidate != null && !token.IsCancellationRequested)
+                    await CutFrameAsync(candidate, now, token).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -757,7 +784,7 @@ namespace ConditioningControlPanel.Services.Awareness
         /// callback still being available when the fullscreen stint ends — or when the next frame that
         /// clears the cooldowns comes along.</para>
         /// </summary>
-        private async Task CutFrameAsync(Candidate candidate, DateTime now)
+        private async Task CutFrameAsync(Candidate candidate, DateTime now, CancellationToken token)
         {
             var verdict = candidate.Verdict;
             var state = SafeAppState(now);
@@ -820,6 +847,7 @@ namespace ConditioningControlPanel.Services.Awareness
 
             var habits = await SafeHabitsAsync(verdict.AppId, verdict.Cluster).ConfigureAwait(false);
             var recent = await SafeRecentAsync().ConfigureAwait(false);
+            if (token.IsCancellationRequested) return;
 
             var frame = new ContextFrame
             {
@@ -864,7 +892,7 @@ namespace ConditioningControlPanel.Services.Awareness
                 CutAt = now
             };
 
-            PublishFrame(frame, derivation);
+            PublishFrame(frame, derivation, token);
         }
 
         // =================================================================================

@@ -123,21 +123,34 @@ namespace ConditioningControlPanel.Avalonia
         /// <summary>The v2 observer (WPF App.Awareness, App.xaml.cs:3093). Null without one.</summary>
         internal static ConditioningControlPanel.Services.Awareness.AwarenessObserver? AwarenessObserverHost { get; private set; }
 
-        /// <summary>WPF App.xaml.cs:3062-3099: one memory and one scorer shared by the observer and its arbiter.
-        /// This head has no speaker or line source yet (WPF :3091-3094), so the arbiter stays silent, nothing
-        /// leaves the machine and the legacy mouth is not muted (WPF AwarenessRouting.Attach is not called).</summary>
+        /// <summary>WPF App.xaml.cs:3208-3224: one memory and one scorer shared by the observer and its arbiter,
+        /// with the awareness speaker, line source and platform media watcher wired in.</summary>
         internal static ConditioningControlPanel.Services.Awareness.AwarenessObserver CreateAwarenessObserver(
             ConditioningControlPanel.Services.Awareness.ActivityLedger ledger,
             ConditioningControlPanel.Services.Awareness.IForegroundProbe foreground,
             ConditioningControlPanel.Services.Awareness.IInputProbe input,
-            ConditioningControlPanel.Services.Awareness.IMicrophoneProbe microphone)
+            ConditioningControlPanel.Services.Awareness.IMicrophoneProbe microphone,
+            ConditioningControlPanel.Services.Awareness.IMediaWatcher? media = null,
+            ConditioningControlPanel.Services.Awareness.IAwarenessSpeaker? speaker = null,
+            ConditioningControlPanel.Services.Awareness.IAwarenessLineSource? lineSource = null,
+            Func<DateTime>? localClock = null)
         {
             var memory = new ConditioningControlPanel.Services.Awareness.StubCompanionMemory();
             var scorer = new ConditioningControlPanel.Services.Awareness.WorthinessScorer();
-            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory);
-            ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF :3103, the wipe forgets it
-            return new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
-                foreground, input, microphone, null, new AwarenessAppStateProbe(), null);
+            ConditioningControlPanel.Services.Awareness.AwarenessObserver? observerRef = null;
+            var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(
+                cooldowns: null,
+                scorer: scorer,
+                localClock: localClock,
+                speaker: speaker ?? new ConditioningControlPanel.Services.Awareness.AvatarAwarenessSpeaker(
+                    currentAppId: () => observerRef?.CurrentAppId),
+                lineSource: lineSource ?? new ConditioningControlPanel.Services.Awareness.BrainAwarenessLineSource(),
+                memory: memory);
+            ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF :3229, the wipe forgets it
+            var observer = new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, localClock,
+                foreground, input, microphone, media, new AwarenessAppStateProbe(), null);
+            observerRef = observer;
+            return observer;
         }
 
         /// <summary>WPF AppStateProbe (AwarenessProbes.cs:452) without the achievement ring and blocking surfaces.</summary>
@@ -154,13 +167,16 @@ namespace ConditioningControlPanel.Avalonia
             }
         }
 
-        /// <summary>Stricter than WPF: a panic stops the v2 poll and flushes the ledger. The dial or a relaunch
-        /// starts it again; the legacy poll is untouched.</summary>
+        /// <summary>Stricter than WPF: a panic stops the v2 poll, invalidates queued awareness speech and
+        /// flushes the ledger. The dial or a relaunch starts it again; the legacy poll is untouched.</summary>
         internal static void StopAwarenessObserverForPanic()
         {
-            if (AwarenessObserverHost is not { } observer) return;
-            observer.Stop();
-            ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = false;
+            if (AwarenessObserverHost is { } observer)
+            {
+                observer.Stop();
+                ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = false;
+            }
+            Views.AvatarTube.AvatarTubeWindow.InvalidateQueuedAwarenessSpeech();
         }
 
         /// <summary>WPF App.xaml.cs:2853/2928: publish the ledger, sweep retention on disk (creates nothing),
@@ -184,11 +200,13 @@ namespace ConditioningControlPanel.Avalonia
             AwarenessObserverHost = observer;
             if (observer != null)
             {
-                // WPF App.xaml.cs:3105-3119: the wipe and forget reach the observer and pacing state too.
+                // WPF App.xaml.cs:3228-3244,3272: wipe/forget reach the observer and pacing state,
+                // and attaching the arbiter hands ambient speech ownership to Awareness v2.
                 var arbiter = observer.Arbiter as ConditioningControlPanel.Services.Awareness.ReactionArbiter;
                 ConditioningControlPanel.Services.Awareness.AwarenessLive.ResetObserverState = observer.ResetTransientState;
                 ConditioningControlPanel.Services.Awareness.AwarenessLive.ResetPacingState = () => { arbiter?.Cooldowns.Reset(); observer.Scorer.Reset(); };
                 ConditioningControlPanel.Services.Awareness.AwarenessLive.ForgetPacingState = id => { arbiter?.Cooldowns.Forget(id); observer.Scorer.Forget(id); };
+                ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Attach(observer.Arbiter);
             }
             WindowAwarenessService.V2Lifecycle = start =>
             {
@@ -203,15 +221,22 @@ namespace ConditioningControlPanel.Avalonia
                     observer?.Stop();
                     if (observer != null) ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = false;
                     ledger.Stop();
+                    Views.AvatarTube.AvatarTubeWindow.InvalidateQueuedAwarenessSpeech();
                 }
             };
         }
 
-        /// <summary>WPF App.OnExit:6285: dispose the ledger and unpublish it.</summary>
+        /// <summary>WPF App.OnExit:6737-6742: detach v2 routing, dispose the observer and ledger, and unpublish them.</summary>
         internal static void ReleasePrivacyLedger()
         {
-            try { AwarenessObserverHost?.Dispose(); } catch { }
-            if (AwarenessObserverHost != null)
+            var observer = AwarenessObserverHost;
+            if (observer != null && ReferenceEquals(ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Arbiter, observer.Arbiter))
+            {
+                try { ConditioningControlPanel.Services.Awareness.AwarenessV2Routing.Detach(); } catch { }
+            }
+            try { observer?.Dispose(); } catch { }
+            Views.AvatarTube.AvatarTubeWindow.InvalidateQueuedAwarenessSpeech();
+            if (observer != null)
             {
                 AwarenessObserverHost = null;
                 ConditioningControlPanel.Services.Awareness.AwarenessLive.ObserverEnabled = false;
@@ -1126,7 +1151,8 @@ namespace ConditioningControlPanel.Avalonia
                 InstallPrivacyLedger(awarenessLedger, CreateAwarenessObserver(awarenessLedger,
                     OperatingSystem.IsWindows() ? new Platform.Win32AwarenessForegroundProbe() : new Platform.X11ForegroundProbe(),
                     OperatingSystem.IsWindows() ? new Platform.Win32AwarenessInputProbe() : new Platform.X11AwarenessInputProbe(),
-                    OperatingSystem.IsWindows() ? new Platform.Win32AwarenessMicrophoneProbe() : new Platform.AwarenessMicrophoneProbe()));
+                    OperatingSystem.IsWindows() ? new Platform.Win32AwarenessMicrophoneProbe() : new Platform.AwarenessMicrophoneProbe(),
+                    OperatingSystem.IsLinux() ? new Platform.MprisMediaWatcher() : null));
 
                 // WPF App.xaml.cs:2582-2624: scaffold and the Flash decoupling migration run before the heal
                 // below (2630), so the migration reads the profile's saved FlashClickable, not the journal's.
