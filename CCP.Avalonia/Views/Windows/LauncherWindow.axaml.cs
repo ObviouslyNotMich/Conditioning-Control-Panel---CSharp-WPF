@@ -17,15 +17,19 @@ using Avalonia.Threading;
 using ConditioningControlPanel.Avalonia.Helpers;
 using ConditioningControlPanel.Localization;
 using ConditioningControlPanel.Models;
+using ConditioningControlPanel.Avalonia.Views.Controls;
 using ConditioningControlPanel.Services.Launcher;
+using ConditioningControlPanel.Services.PrizeCounter;
 using ConditioningControlPanel.Services.Prizes;
 using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
-    public partial class LauncherWindow : Window
+    public partial class LauncherWindow : Window, ICounterSheetDoor
     {
         private const double TileRadius = 16;
+        private ICounterSheetView? _counterSheet;
+        ICounterSheetView? ICounterSheetDoor.CounterSheet => _counterSheet;
 
         /// <summary>Cards whose destination exists on this head: padlock probe + how to open it.</summary>
         internal static readonly IReadOnlyDictionary<string, (Func<bool> Locked, Action<MainShellWindow> Open)> Destinations =
@@ -137,6 +141,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookPress(SpChip);
             HookLinks();
             PaintSoundButton();
+            MountCounterSheet();
+        }
+
+        private void MountCounterSheet()
+        {
+            if (_counterSheet != null || CounterSheetHost.MountFactory is not { } mount) return;
+            _counterSheet = mount(this, RootGrid, TitleBar, CounterSheetRules.FromLauncher,
+                insertAt: RootGrid.Children.IndexOf(LockdownVeil), walletChip: () => SpChip);
         }
 
         /// <summary>WPF OnShown; its FX half is FxOnShown (LauncherWindow.Fx.cs).</summary>

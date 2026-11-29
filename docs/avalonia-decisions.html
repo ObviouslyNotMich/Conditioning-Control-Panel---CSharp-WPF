@@ -1815,5 +1815,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Why: Avalonia does not have an <code>OwnProfileLook</code> service yet. Parameterizing <code>ShopPreviewBackend.Wire(Action&lt;ShopPreviewBackend&gt;? onEnabled = null)</code> keeps <code>CCP.Core</code> free of WPF's <code>OwnProfileLook</code> while preserving WPF's exact preview overlay via <code>ConditioningControlPanel/App.xaml.cs</code>.</li>
 <li>Follow-up: once <code>OwnProfileLook</code> is ported to Avalonia/Core, pass its preview binding into <code>App.WireShopPreview</code>.</li>
 </ul>
+<h2 id="2026-11-29-counter-sheet-view-seam">2026-11-29: Wallet-door 2D Prize Counter sheet uses an ICounterSheetView / CounterSheetHost.MountFactory seam until row #42 lands (pc-1124-16; worker)</h2>
+<ul>
+<li>Decision: <code>MainShellWindow</code>, <code>LauncherWindow</code>, and <code>GameWindow.PrizeCounter</code> wire the 2D Prize Counter sheet through <code>CCP.Avalonia/Views/Controls/ICounterSheetView.cs</code> (<code>ICounterSheetView</code>, <code>ICounterSheetDoor</code>, and nullable <code>CounterSheetHost.MountFactory</code> defaulting to <code>null</code>). While <code>MountFactory</code> is <code>null</code>, wallet doors preserve WPF's exact fallback and open the standalone <code>GameWindow</code> counter; once registered, wallet doors mount and slide down the 2D sheet with <code>prizecounter/sheet.html</code>, <code>init.sheet = true</code>, second-press close, and UI-queued <code>OnSheetWantsClose</code>.</li>
+<li>Why: Avalonia's <code>CounterSheetView.cs</code> (row #42) lives in a separate lane and is not present on this branch. Isolating the view behind <code>ICounterSheetView</code> lets host rows (#16, #43, #57) ship full door mounting, routing, and headless test coverage without duplicating or stubbing the WebView/compositor sheet control.</li>
+<li>Follow-up: row #42 registers <code>CounterSheetView.Mount</code> on <code>CounterSheetHost.MountFactory</code> (or replaces the delegate directly) and upgrades row #16 from <code>partial</code> to <code>wired</code>; kept-Escape for an open sheet rides the <code>ICounterSurface</code> seam (rows #40/#43).</li>
+</ul>
 </body>
 </html>

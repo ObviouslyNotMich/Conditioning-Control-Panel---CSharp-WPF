@@ -653,8 +653,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 
         // ---- panic (PanicSurfaces "games", WPF GameSurfaces.cs:53-55 -> CloseActive("panic")) ----
 
-        internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0; }
-        internal static bool IsAnyStartupGameOpen() { lock (Open) return Open.Any(w => w.Spec.Id != FypId && w.Spec.Id != "loom"); }
+        internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0 || IsCounterSheetOpen; }
+        internal static bool IsAnyStartupGameOpen() { lock (Open) return Open.Any(w => w.Spec.Id != FypId && w.Spec.Id != "loom") || IsCounterSheetOpen; }
 
         internal static GameWindow[] OpenWindowsForTests() { lock (Open) return Open.ToArray(); }
 
@@ -667,6 +667,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             _goonPanicEpoch++;
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
+            CloseCounterSheet(PrizeCounterRules.ClosePanic);
             GameWindow[] all;
             lock (Open) all = Open.ToArray();
             foreach (var w in all)
