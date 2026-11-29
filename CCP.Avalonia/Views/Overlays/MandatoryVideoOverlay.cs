@@ -180,6 +180,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (d == null && _lengths != null) _ = _lengths.GetOrComputeDurationAsync(path);
             return d;
         }
+        internal static double? TryCachedLengthOf(string path) => _lengths?.TryGetDuration(path);
 
         /// <summary>The global panic listener can stop a video right now (LockCardWindow #875's
         /// PanicHookIsInstalled). Tests swap it.</summary>
