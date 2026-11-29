@@ -279,22 +279,77 @@ namespace ConditioningControlPanel.Avalonia.Helpers
         /// A feature card's hero strip and side plate, painted from one feature PNG the way the WPF
         /// cards' HeroArtBrush/SideArtBrush are (UniformToFill, hero right-aligned at 0.9), and
         /// repainted on every mod switch while <paramref name="owner"/> is on screen.
+        /// When <paramref name="surfaceId"/> is set, crops the brush through
+        /// <see cref="Services.ModArtFramingRegistry"/> (WPF MainWindow.xaml.cs:2963-2987, :3084-3151).
         /// </summary>
-        internal static void BindFeaturePlates(Control owner, string resourceName, Border? hero, Border? side, int? heroWidth = null)
+        internal static void BindFeaturePlates(Control owner, string resourceName, Border? hero, Border? side, int? heroWidth = null, string? surfaceId = null)
         {
+            bool attached = false;
             void Paint()
             {
+                if (!attached) return;
                 // Share the 800px decode by default; video keeps WPF's 480px hero cap.
-                var art = TryLoad(resourceName, 800);
-                var heroArt = heroWidth is int width ? TryLoad(resourceName, width) : art;
-                if (hero != null && heroArt != null) hero.Background = new ImageBrush(heroArt) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, Opacity = 0.9 };
-                if (side != null && art != null) side.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+                var art = TryLoad(resourceName, out var modApplied, 800);
+                bool heroModApplied = modApplied;
+                var heroArt = heroWidth is int width ? TryLoad(resourceName, out heroModApplied, width) : art;
+                if (hero != null && heroArt != null)
+                {
+                    var brush = new ImageBrush(heroArt) { Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Right, Opacity = 0.9 };
+                    if (surfaceId != null) ApplyFraming(brush, heroArt, resourceName, surfaceId, heroModApplied);
+                    hero.Background = brush;
+                }
+                if (side != null && art != null)
+                {
+                    var brush = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
+                    if (surfaceId != null) ApplyFraming(brush, art, resourceName, surfaceId, modApplied);
+                    side.Background = brush;
+                }
             }
             void OnModChanged(object? sender, ModPackage mod) => Dispatcher.UIThread.Post(Paint);
 
             // Painted on attach only: a view built but never shown costs no decode.
-            owner.AttachedToVisualTree += (_, _) => { CoreMods.ModChanged += OnModChanged; Paint(); };
-            owner.DetachedFromVisualTree += (_, _) => CoreMods.ModChanged -= OnModChanged;
+            owner.AttachedToVisualTree += (_, _) => { attached = true; CoreMods.ModChanged += OnModChanged; Paint(); };
+            owner.DetachedFromVisualTree += (_, _) => { attached = false; CoreMods.ModChanged -= OnModChanged; };
+        }
+
+        /// <summary>WPF MainWindow.xaml.cs:3084-3120: crop an art brush to the surface it paints.</summary>
+        internal static void ApplyFraming(ImageBrush brush, Bitmap bitmap, string resourcePath, string surfaceId, bool modApplied)
+        {
+            try
+            {
+                double aspect = bitmap.Size.Height > 0 ? bitmap.Size.Width / bitmap.Size.Height : 0;
+                var framing = modApplied ? ActiveModFraming(resourcePath, surfaceId) : null;
+                if (modApplied && framing == null && brush.Stretch == Stretch.Uniform)
+                {
+                    brush.SourceRect = new global::Avalonia.RelativeRect(0, 0, 1, 1, global::Avalonia.RelativeUnit.Relative);
+                    return;
+                }
+                var vb = Services.ModArtFramingRegistry.ResolveViewbox(resourcePath, surfaceId, modApplied, aspect, framing);
+                brush.SourceRect = new global::Avalonia.RelativeRect(vb.X, vb.Y, vb.Width, vb.Height, global::Avalonia.RelativeUnit.Relative);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug("ApplyArtFraming({Path}, {Surface}): {E}", resourcePath, surfaceId, ex.Message);
+            }
+        }
+
+        /// <summary>WPF MainWindow.xaml.cs:3132-3151: active mod framing for (resourcePath, surfaceId),
+        /// matching path separators and both keys case-insensitively.</summary>
+        internal static Services.ModArtFraming? ActiveModFraming(string resourcePath, string surfaceId)
+        {
+            var map = CoreMods.ActiveModPackage?.Manifest?.ArtFraming;
+            if (map == null || map.Count == 0) return null;
+            var normalized = resourcePath.Replace('\\', '/');
+            foreach (var entry in map)
+            {
+                if (entry.Value == null) continue;
+                if (!string.Equals(entry.Key.Replace('\\', '/'), normalized, StringComparison.OrdinalIgnoreCase)) continue;
+                foreach (var surface in entry.Value)
+                    if (string.Equals(surface.Key, surfaceId, StringComparison.OrdinalIgnoreCase))
+                        return surface.Value;
+                return null;
+            }
+            return null;
         }
     }
 }

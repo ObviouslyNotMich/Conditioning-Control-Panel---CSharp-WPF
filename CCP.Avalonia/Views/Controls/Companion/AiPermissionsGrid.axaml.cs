@@ -73,7 +73,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Controls.Companion
                 PreviewBetaTag.IsVisible = false;
                 HeaderTierTag.IsVisible = false;
             }
-            Helpers.ModArt.BindFeaturePlates(this, "features/lab_aimemory_hero.png", null, LabAiMemoryHeroArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/lab_aimemory_hero.png", null, LabAiMemoryHeroArt,
+                surfaceId: ModArtFramingRegistry.SurfacePageHeader);
             SyncFromSettings();
             Loaded += (_, _) => ApplyTierGate();
         }
