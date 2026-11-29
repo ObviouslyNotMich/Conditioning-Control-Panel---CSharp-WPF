@@ -528,6 +528,171 @@ public sealed class OnlineMeterSurfaceTests
         return Task.CompletedTask;
     });
 
+    private static Task WithSpentNoticeRig(
+        string account,
+        Func<DateTime> now,
+        Func<ScrolllerPlan> plan,
+        Func<ConditioningControlPanel.Services.Friends.LandingWorld> world,
+        Action<MainShellWindow> body) => Run(() =>
+    {
+        var oldNow = ScrolllerAllowance.Now;
+        var oldPlan = ScrolllerAllowance.PlanProvider;
+        var oldAccount = ScrolllerAllowance.AccountProvider;
+        var oldPath = ScrolllerAllowance.LedgerPath;
+        var oldLegacy = ScrolllerAllowance.LegacyLedgerPath;
+        var oldBg = ScrolllerAllowance.RunInBackground;
+        var oldWorld = FriendsLanding.World;
+        var oldAnchor = FriendsLanding.Anchor;
+        var oldGame = FriendsLanding.ActiveGameWindow;
+        var shell = new MainShellWindow();
+        try
+        {
+            ScrolllerAllowance.LedgerPath = () => null;
+            ScrolllerAllowance.LegacyLedgerPath = () => null;
+            ScrolllerAllowance.AccountProvider = () => account;
+            ScrolllerAllowance.Now = now;
+            ScrolllerAllowance.PlanProvider = plan;
+            ScrolllerAllowance.RunInBackground = a => a();
+            ScrolllerAllowance.ResetForTests();
+            FriendsLanding.World = world;
+            FriendsLanding.Anchor = () => shell;
+            FriendsLanding.ActiveGameWindow = () => null;
+            shell.Show();
+            Dispatcher.UIThread.RunJobs();
+            body(shell);
+        }
+        finally
+        {
+            ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.CloseAll();
+            shell.Close();
+            FriendsLanding.World = oldWorld;
+            FriendsLanding.Anchor = oldAnchor;
+            FriendsLanding.ActiveGameWindow = oldGame;
+            ScrolllerAllowance.ResetForTests();
+            ScrolllerAllowance.Now = oldNow;
+            ScrolllerAllowance.PlanProvider = oldPlan;
+            ScrolllerAllowance.AccountProvider = oldAccount;
+            ScrolllerAllowance.LedgerPath = oldPath;
+            ScrolllerAllowance.LegacyLedgerPath = oldLegacy;
+            ScrolllerAllowance.RunInBackground = oldBg;
+        }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Spent_notice_shows_in_corner_with_ring_and_opens_plans()
+    {
+        var oldReconnect = ConditioningControlPanel.Services.TierGate.ReconnectIsTheAnswerProvider;
+        var now = new DateTime(2026, 10, 23, 15, 0, 0);
+        var plansOpened = false;
+        return WithSpentNoticeRig(
+            "spent-notice-test",
+            () => now,
+            () => ScrolllerPlan.Free,
+            () => new ConditioningControlPanel.Services.Friends.LandingWorld(false, false, false, true, false, false, false),
+            shell =>
+            {
+                try
+                {
+                    ConditioningControlPanel.Services.TierGate.ReconnectIsTheAnswerProvider = () => true;
+                    shell.ReconnectFromGateOverride = () => { plansOpened = true; return Task.CompletedTask; };
+                    ScrolllerAllowance.Charge(ScrolllerAllowance.LimitBytes);
+                    Dispatcher.UIThread.RunJobs();
+
+                    var host = ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current;
+                    Assert.NotNull(host);
+                    Assert.True(host!.IsVisible);
+                    var notice = Assert.Single(host.Stack.All);
+                    Assert.Equal(ConditioningControlPanel.Services.Friends.NoticeKind.Watch, notice.Kind);
+                    Assert.Equal("ccp:online-media", notice.FriendId);
+                    Assert.Equal(Loc.Get("online_meter_label"), notice.Name);
+                    Assert.Equal(OnlineMeterRules.NoticeLifetimeMs, notice.LifetimeMs);
+                    var ring = Assert.Single(host.GetLogicalDescendants().OfType<ConditioningControlPanel.Avalonia.Controls.OnlineMeterRing>());
+                    Assert.Equal(OnlineMeterTone.Spent, ring.Tone);
+                    Assert.Equal(100, ring.Percent);
+                    Assert.Contains(host.GetLogicalDescendants().OfType<TextBlock>(),
+                        t => t.Inlines != null && t.Inlines.OfType<Run>().Any(r => r.Text == Loc.Get("online_toast_spent")));
+                    var action = Assert.Single(host.GetLogicalDescendants().OfType<Button>(), b => Equals(b.Tag, "friend-notice-action"));
+                    Assert.Equal(Loc.Get("online_see_plans"), Assert.IsType<TextBlock>(action.Content).Text);
+                    action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.True(plansOpened);
+                }
+                finally { ConditioningControlPanel.Services.TierGate.ReconnectIsTheAnswerProvider = oldReconnect; }
+            });
+    }
+
+    [Fact]
+    public Task Spent_notice_waits_out_hold_rearms_on_fold_drops_after_midnight_and_hides_plans_on_lockdown_or_prime()
+    {
+        var now = new DateTime(2026, 10, 23, 23, 30, 0);
+        var plan = ScrolllerPlan.Free;
+        bool holding = true;
+        return WithSpentNoticeRig(
+            "spent-hold-test",
+            () => now,
+            () => plan,
+            () => new ConditioningControlPanel.Services.Friends.LandingWorld(false, false, false, true, false, false, holding),
+            shell =>
+            {
+                // Spent while a session holds: notice queues and does not appear yet.
+                ScrolllerAllowance.Charge(ScrolllerAllowance.LimitBytes);
+                Dispatcher.UIThread.RunJobs();
+                Assert.Null(ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current);
+                Assert.True(shell.OnlineSpentNoticePending);
+
+                // Hold ends on the same day: notice appears.
+                holding = false;
+                shell.ReleaseOnlineSpentNotice();
+                Assert.NotNull(ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current);
+                Assert.False(shell.OnlineSpentNoticePending);
+
+                // A new hold folds the notice: Missed re-arms it for when the hold lifts.
+                holding = true;
+                ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.CloseAll(fold: true);
+                Assert.Null(ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current);
+                Assert.True(shell.OnlineSpentNoticePending);
+
+                holding = false;
+                shell.ReleaseOnlineSpentNotice();
+                Assert.NotNull(ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current);
+
+                // Panic folds notices outside a hold: closes immediately and does NOT re-arm.
+                PanicSurfaces.All.Single(s => s.Id == "friend-notices").Stop(null);
+                Assert.Null(ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current);
+                Assert.False(shell.OnlineSpentNoticePending);
+
+                // A hold lasting past midnight drops the stale notice.
+                holding = true;
+                shell.QueueOnlineSpentNotice();
+                Assert.True(shell.OnlineSpentNoticePending);
+                now = now.AddHours(1);
+                holding = false;
+                shell.ReleaseOnlineSpentNotice();
+                Assert.Null(ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current);
+                Assert.False(shell.OnlineSpentNoticePending);
+
+                // Re-spend on the new day, then upgrade plan before hold lifts: no longer spent, so dropped.
+                holding = true;
+                ScrolllerAllowance.Charge(ScrolllerAllowance.LimitBytes);
+                Dispatcher.UIThread.RunJobs();
+                Assert.True(shell.OnlineSpentNoticePending);
+                plan = ScrolllerPlan.Prime;
+                holding = false;
+                shell.ReleaseOnlineSpentNotice();
+                Assert.Null(ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current);
+
+                // Prime spent on the next local day: notice shows with NO "See plans" action.
+                now = now.AddDays(1);
+                ScrolllerAllowance.Charge(ScrolllerAllowance.LimitBytes);
+                Dispatcher.UIThread.RunJobs();
+                var primeHost = ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.Current;
+                Assert.NotNull(primeHost);
+                Assert.DoesNotContain(primeHost!.GetLogicalDescendants().OfType<Button>(), b => Equals(b.Tag, "friend-notice-action"));
+                ConditioningControlPanel.Avalonia.Views.Overlays.FriendNotices.CloseAll();
+                Assert.Null(OnlineMeterRules.SpentNoticePlansTier(ScrolllerPlan.Free, lockdown: true));
+            });
+    }
+
     private static Task Run(Func<Task> body) => AvaloniaTestDispatcher.RunAsync(async () =>
     {
         OnlineMeterTestPlatform.EnsureApplication();

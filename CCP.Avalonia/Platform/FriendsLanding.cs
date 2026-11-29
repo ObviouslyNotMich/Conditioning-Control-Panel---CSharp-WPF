@@ -116,6 +116,15 @@ internal static partial class FriendsLanding
         return lw is { IsVisible: true } && lw.WindowState != WindowState.Minimized ? lw : null;
     }
 
+    /// <summary>WPF FriendsLanding.NoticeAnchor (:159): the game in front, else the panel, else the launcher.</summary>
+    internal static Window? NoticeAnchor() => ActiveGameWindow() ?? Anchor();
+
+    /// <summary>WPF FriendsLanding.Holding (:163): a session, Lockdown, Strict Lock or program holds corner notices.</summary>
+    internal static bool Holding() { try { return World().Holding; } catch { return true; } }
+
+    /// <summary>WPF FriendsLanding.LockdownActive (:169): a Lockdown suppresses "See plans" on the spent notice.</summary>
+    internal static bool LockdownActive() { try { return World().Lockdown; } catch { return false; } }
+
     /// <summary>WPF FriendsLanding.Tell/Say: a short word where the player is looking (the game, the panel,
     /// the launcher). <paramref name="fallback"/> is the caller's own window when none of those is up.</summary>
     internal static void Tell(string text, bool good, Window? fallback = null)

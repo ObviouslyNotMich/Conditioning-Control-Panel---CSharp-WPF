@@ -12,7 +12,9 @@ using Avalonia.Styling;
 using F = ConditioningControlPanel.Avalonia.Views.Controls.FriendsDrawer;
 using Avalonia.Media;
 using ConditioningControlPanel.Avalonia.Platform;
+using ConditioningControlPanel.Avalonia.Views.Overlays;
 using ConditioningControlPanel.Localization;
+using ConditioningControlPanel.Services.Friends;
 using ConditioningControlPanel.Services.Fyp.Online;
 using Serilog;
 
@@ -22,14 +24,19 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// The title bar's "Online 42%" pill (WPF MainWindow.OnlineMeter.cs PaintOnlineMeterPill / OnlineMeterPill_Click):
     /// visible from every tab while online media is in the source, consented and switched on; a click opens the Assets
     /// tab, where the card sits. Percent only, never MB.
-    /// <para>The ring inside the pill (OnlineMeterRing) and the spent hover card with its "See plans" are both here.</para>
+    /// <para>The ring inside the pill (OnlineMeterRing), the spent hover card with its "See plans", and the once-a-day
+    /// spent corner notice (WPF MainWindow.OnlineMeter.cs:497-551) live here.</para>
     /// </summary>
     public partial class MainShellWindow
     {
         private bool _onlinePillWired;
+        private bool _onlineSpentClosed;
         private Popup? _onlineHover;
         private DispatcherTimer? _onlineHoverLeave;
+        private readonly OnlineSpentNoticeQueue _onlineSpentQueue = new();
+        private DispatcherTimer? _onlineSpentWait;
         internal StackPanel? OnlineHoverBody => _onlineHover?.Child is Border b ? b.Child as StackPanel : null;
+        internal bool OnlineSpentNoticePending => _onlineSpentQueue.Pending;
 
         // This window loads with AvaloniaXamlLoader.Load (no generated fields): the pill's parts by name.
         internal Border? OnlinePill => Named<Border>("OnlineMeterPill");
@@ -44,7 +51,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             {
                 OnlineMeterHead.Start();
                 OnlineMeterHead.Refresh += RefreshOnlineMeterPill;
-                Closed += (_, _) => { OnlineMeterHead.Refresh -= RefreshOnlineMeterPill; CloseOnlineHover(); };
+                _onlineSpentWait = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+                _onlineSpentWait.Tick += (_, _) => ReleaseOnlineSpentNotice();
+                ScrolllerAllowance.SpentReached += OnOnlineAllowanceSpent;
+                Closed += (_, _) =>
+                {
+                    _onlineSpentClosed = true;
+                    OnlineMeterHead.Refresh -= RefreshOnlineMeterPill;
+                    ScrolllerAllowance.SpentReached -= OnOnlineAllowanceSpent;
+                    _onlineSpentWait?.Stop();
+                    _onlineSpentWait = null;
+                    CloseOnlineHover();
+                };
                 Deactivated += (_, _) => CloseOnlineHover();
                 if (OnlinePill is not { } pill) return;
                 _onlineHoverLeave = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
@@ -65,6 +83,66 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             catch (Exception ex) { Log.Warning(ex, "Online meter pill wiring failed"); }
             RefreshOnlineMeterPill();
+        }
+
+        private void OnOnlineAllowanceSpent(object? sender, EventArgs e)
+        {
+            try { Dispatcher.UIThread.Post(() => { if (!_onlineSpentClosed) QueueOnlineSpentNotice(); }); }
+            catch { /* dispatcher shutting down */ }
+        }
+
+        /// <summary>WPF MainWindow.OnlineMeter.cs:499: arm the once-a-day spent notice and release when nothing holds.</summary>
+        internal void QueueOnlineSpentNotice()
+        {
+            if (_onlineSpentClosed) return;
+            RefreshOnlineMeterPill();
+            _onlineSpentQueue.Arm(ScrolllerAllowance.Now());
+            ReleaseOnlineSpentNotice();
+        }
+
+        /// <summary>WPF MainWindow.OnlineMeter.cs:506: release a waiting spent notice once the hold lifts (same day, still spent).</summary>
+        internal void ReleaseOnlineSpentNotice()
+        {
+            if (_onlineSpentClosed) return;
+            try
+            {
+                if (_onlineSpentQueue.TryRelease(ScrolllerAllowance.Now(), FriendsLanding.Holding()) && ScrolllerAllowance.Spent)
+                    ShowOnlineSpentNotice();
+                if (_onlineSpentQueue.Pending) _onlineSpentWait?.Start();
+                else _onlineSpentWait?.Stop();
+            }
+            catch (Exception ex) { Log.Debug("Online spent notice queue: {E}", ex.Message); }
+        }
+
+        /// <summary>WPF MainWindow.OnlineMeter.cs:522: corner notice via FriendNotices; a hold fold re-arms it.</summary>
+        private void ShowOnlineSpentNotice()
+        {
+            try
+            {
+                RefreshOnlineMeterPill();
+                var tier = OnlineMeterRules.SpentNoticePlansTier(ScrolllerAllowance.Plan, FriendsLanding.LockdownActive());
+                var notice = new FriendNotice(NoticeKind.Watch, "ccp:online-media", Loc.Get("online_meter_label"),
+                    DateTimeOffset.UtcNow, OnlineMeterRules.NoticeLifetimeMs);
+                FriendNotices.Present(FriendsLanding.NoticeAnchor(), notice, new NoticeLook
+                {
+                    Line = Loc.Get("online_toast_spent"),
+                    Icon = () => new Grid
+                    {
+                        Width = 34,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        Children = { new OnlineMeterRing { Width = 22, Height = 22, Tone = OnlineMeterTone.Spent, Percent = 100, Margin = new Thickness(0, 4, 0, 0) } },
+                    },
+                    ActionLabel = tier != null ? Loc.Get("online_see_plans") : null,
+                    Act = tier is int t ? _ => OpenOnlinePlans(t) : null,
+                    Missed = _ =>
+                    {
+                        if (_onlineSpentClosed || !FriendsLanding.Holding()) return;
+                        _onlineSpentQueue.Arm(ScrolllerAllowance.Now());
+                        _onlineSpentWait?.Start();
+                    },
+                });
+            }
+            catch (Exception ex) { Log.Debug("Online spent notice: {E}", ex.Message); }
         }
 
         internal void OpenOnlinePlans(int tier)

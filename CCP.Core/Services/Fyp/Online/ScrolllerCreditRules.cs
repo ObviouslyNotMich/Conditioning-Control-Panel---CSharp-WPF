@@ -56,4 +56,23 @@ internal static class ScrolllerCreditRules
     /// <summary>The link may open only outside every lock: a browser coming up over Strict Lock,
     /// Lockdown or a Chaos run would be a way out of them.</summary>
     public static bool CanOpenLink(bool strict, bool lockdown, bool chaos) => !strict && !lockdown && !chaos;
+
+    /// <summary>End card length for a credited Scrolller clip (WPF ScrolllerCredit.OutroMs).</summary>
+    public const int OutroMs = 2500;
+
+    /// <summary>
+    /// When the "via Scrolller" end card starts laying over a playing clip (WPF CreditOutroTiming.ShouldStart):
+    /// the last <paramref name="outroMs"/> before whichever comes first (file end or longest-video cap), keeping
+    /// at least the first half of a short clip clear. False when neither end is known.
+    /// </summary>
+    public static bool ShouldStartOutro(long positionMs, long playedMs, long durationMs, long capMs, int outroMs = OutroMs)
+    {
+        if (outroMs <= 0) return false;
+        long remaining = long.MaxValue;
+        if (durationMs > 0) remaining = durationMs - Math.Max(0, positionMs);
+        if (capMs > 0) remaining = Math.Min(remaining, capMs - Math.Max(0, playedMs));
+        if (remaining == long.MaxValue) return false;
+        long lead = Math.Min(outroMs, (Math.Max(0, playedMs) + Math.Max(0, remaining)) / 2);
+        return remaining <= lead;
+    }
 }

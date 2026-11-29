@@ -37,7 +37,7 @@ internal sealed partial class MandatoryVideoOverlay
         public VideoReveal? Fade;
         public readonly Stopwatch SinceReady = new();
         public long StartMs, PlayedMs;
-        public bool FrameSeen, Revealed, Closed, UserMuted, Held, CutStartChosen;
+        public bool FrameSeen, Revealed, Closed, UserMuted, Held, CutStartChosen, OutroShown;
     }
 
     /// <summary>Joined windows, oldest first; the run's own clip is older than all of them. UI thread only.</summary>
@@ -220,6 +220,7 @@ internal sealed partial class MandatoryVideoOverlay
             if (start > 0) { p.Time = f.StartMs = start; return; }
         }
         SampleInstance(f);
+        MaybeStartFloatingCreditOutro(f);
         if (s.VideoMaxDurationSeconds > 0 && f.PlayedMs >= s.VideoMaxDurationSeconds * 1000L)
             CloseInstance(f, "longest-video limit reached");
     }
@@ -376,6 +377,7 @@ internal sealed partial class MandatoryVideoOverlay
         if (f.Closed) return;
         f.Closed = true;
         _floaters.Remove(f);
+        RemoveFloatingCredit(f);
         f.Watch?.Stop();
         f.Fade?.Dispose();
         try

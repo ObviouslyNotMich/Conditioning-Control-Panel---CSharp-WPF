@@ -589,6 +589,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             var buttons = inst == null ? new VideoButtons(ToggleUserMute, CloseFromButton)
                 : new VideoButtons(() => ToggleInstanceMute(inst),   // WPF VideoService.Controls.cs:157-159: a lock refuses and hides the X
                     () => { if (!CloseAllowed) HideCloseButtons(); else CloseInstance(inst, "close button"); });
+            var clip = inst?.Clip ?? _source;
+            var content = new Panel { ClipToBounds = true, Children = { picture, CreditOutro(clip, inst), layer, buttons.Row, CreditButton(clip, inst) } };
             var w = new Window
             {
                 Title = "CCP Video",
@@ -597,13 +599,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 ShowInTaskbar = false,
                 CanResize = false,
                 Background = Brushes.Black,
-                // The WPF browser player credits Scrolller during playback (VideoService.Browser.cs:158).
-                Content = new Panel { ClipToBounds = true, Children = { picture, layer, buttons.Row, CreditButton(inst?.Clip ?? _source, inst) } },
+                // The WPF browser player credits Scrolller during playback and with an end card (VideoService.Browser.cs:158,652).
+                Content = content,
             };
             var floating = Floating || inst != null;
             // A floating window can be smaller than the 360x200 card: its card opens in its own window (WPF VideoService.cs:6440).
-            if (!floating) ((Panel)w.Content).Children.Insert(2, grace);
-            if (inst == null) CoverGentleEntrance((Panel)w.Content!);
+            if (!floating) content.Children.Insert(content.Children.IndexOf(layer) + 1, grace);
+            if (inst == null) CoverGentleEntrance(content);
             if (floating)
             {
                 // WPF: a floating window never takes focus from what is under it (panic and Esc reach
@@ -950,7 +952,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             // wall clock; the timer keeps running through a voice pause, so a held clip still ends.
             if (!_safetyLengthArmed && _playback.Length > 0)
             {
-                SafetyDeadline.Arm(Now, _playback.Length / 1000.0);
+                var safetySeconds = _playback.Length / 1000.0 + (HasCredit(_source) ? Services.Fyp.Online.ScrolllerCreditRules.OutroMs / 1000.0 : 0);
+                SafetyDeadline.Arm(Now, safetySeconds);
                 _safetyLengthArmed = true;
             }
             var enhanced = EnhancementOwnsLength(_playback.Length / 1000.0);
@@ -971,7 +974,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                     return;
                 }
             }
-            if (PrimaryPaused) return;
+            if (_outroHolding || PrimaryPaused) return;
             if (_browser != null) FrameTs = Stopwatch.GetTimestamp();   // the page's own stall check (code 100) owns a lost picture
             SampleCutPlayback();
             var framed = FirstFrameMs >= 0;
@@ -979,6 +982,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (UpdateFloatingReveal(_sinceReady.Elapsed.TotalSeconds, _player?.IsPlaying == true)
                     == ConditioningControlPanel.Services.Video.MandatoryVideoPresentation.FirstFrameVerdict.Skip) return;
             var played = (framed ? _sinceFrame.Elapsed.TotalSeconds : Elapsed) + PlayedSkew;
+            MaybeStartPrimaryCreditOutro(played);
             var remote = VideoSelectionRules.IsRemoteMediaPath(_source);
             // The played-time "overran" guard is the same length guillotine: the deadline above owns it then.
             var why = MandatoryVideoScheduler.Guard(Elapsed, played, framed,

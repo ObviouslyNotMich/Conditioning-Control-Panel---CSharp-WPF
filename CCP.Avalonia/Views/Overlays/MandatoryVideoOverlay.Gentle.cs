@@ -89,6 +89,12 @@ internal sealed partial class MandatoryVideoOverlay
 
     internal void OnNaturalVideoEnd()
     {
+        if (TryHoldCreditOutroAtNaturalEnd()) return;
+        FinishNaturalVideoEnd();
+    }
+
+    private void FinishNaturalVideoEnd()
+    {
         OpenQueuedCreditLink();   // WPF VideoService.Browser.cs:674-684: a full-screen press opens at the clip end
         // WPF FloatingInstances.cs:658: a floating clip's end closes only its own window while others play.
         if (_floaters.Count > 0) { RetirePrimary("clip ended"); return; }

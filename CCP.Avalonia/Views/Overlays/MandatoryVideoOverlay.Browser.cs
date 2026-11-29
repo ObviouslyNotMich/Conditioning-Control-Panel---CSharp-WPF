@@ -30,7 +30,7 @@ internal sealed partial class MandatoryVideoOverlay
     /// <summary>The native web view paints over everything drawn in its window, so a clip that needs
     /// in-window attention targets, floating chrome or the gentle curtain stays on LibVLC (WPF draws
     /// those inside the page, VideoService.Browser.cs:150-171).</summary>
-    private bool BrowserFits() => !_forceLibVlc && !Floating && !_attention && !Services.Safety.GentleVisuals.On;
+    private bool BrowserFits() => !_forceLibVlc && !Floating && !_attention && !Services.Safety.GentleVisuals.On && !HasCredit(_source);
 
     /// <summary>WPF StartBrowserVideoPlayback (VideoService.Browser.cs:110): false leaves nothing to undo.</summary>
     private bool TryStartBrowser(string path)

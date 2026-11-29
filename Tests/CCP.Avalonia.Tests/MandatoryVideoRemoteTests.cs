@@ -149,13 +149,139 @@ public sealed class MandatoryVideoRemoteTests
         return Task.CompletedTask;
     });
 
+    [Fact]
+    public void ShouldStartOutro_matches_wpf_timing_rules()
+    {
+        const int card = ScrolllerCreditRules.OutroMs;
+        Assert.Equal(2500, card);
+        Assert.False(ScrolllerCreditRules.ShouldStartOutro(20_000 - card - 1, 20_000 - card - 1, 20_000, 0, card));
+        Assert.True(ScrolllerCreditRules.ShouldStartOutro(20_000 - card, 20_000 - card, 20_000, 0, card));
+        // Capped 10 s cut on a 60 s clip starting at 30 s: played time drives the cap outro.
+        Assert.False(ScrolllerCreditRules.ShouldStartOutro(37_000, 7_000, 60_000, 10_000, card));
+        Assert.True(ScrolllerCreditRules.ShouldStartOutro(37_500, 7_500, 60_000, 10_000, card));
+        // Short 3 s clip keeps its first half clear.
+        Assert.False(ScrolllerCreditRules.ShouldStartOutro(1_000, 1_000, 3_000, 0, card));
+        Assert.True(ScrolllerCreditRules.ShouldStartOutro(1_500, 1_500, 3_000, 0, card));
+        // Unknown duration with no cap waits for the natural end.
+        Assert.False(ScrolllerCreditRules.ShouldStartOutro(50_000, 50_000, 0, 0, card));
+        Assert.False(ScrolllerCreditRules.ShouldStartOutro(19_900, 19_900, 20_000, 0, 0));
+    }
+
+    [Fact]
+    public Task Remote_clip_shows_credit_outro_card_before_end() => Run((o, v, opened, url) =>
+    {
+        var window = Assert.Single(o.Overlay.Windows);
+        var site = Assert.Single(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(window).OfType<TextBlock>(),
+            t => t.Text == "scrolller.com/r/test_sub");
+        bool ShownOnScreen(global::Avalonia.Visual visual) =>
+            visual.IsVisible && global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalAncestors(visual)
+                .OfType<global::Avalonia.Visual>().All(a => a.IsVisible);
+
+        // Before the outro window (2.5 s before 120 s end): outro stays hidden.
+        o.LastDecoder.Time = 117_000;
+        o.GuardTick();
+        Assert.False(o.Overlay.OutroShown);
+        Assert.False(ShownOnScreen(site));
+
+        // Inside the last 2.5 s of the clip: outro card appears over the clip and clicking it opens the subreddit.
+        o.LastDecoder.Time = 117_500;
+        o.GuardTick();
+        Assert.True(o.Overlay.OutroShown);
+        Assert.True(ShownOnScreen(site));
+        Assert.Contains(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(window).OfType<TextBlock>(),
+            t => t.Text == "r/test_sub" && ShownOnScreen(t));
+        var outroCard = Assert.Single(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(window).OfType<Button>(),
+            b => b.IsHitTestVisible && global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(b).Contains(site));
+        outroCard.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(new[] { "https://scrolller.com/r/test_sub" }, opened);
+    }, floating: true);
+
+    [Fact]
+    public Task Capped_remote_clip_starts_outro_before_the_cut() => Run((o, v, opened, url) =>
+    {
+        var outro = o.Overlay.CreditOutro(url);
+        Assert.False(outro.IsVisible);
+        o.PlayedSkew = 7.0;
+        o.GuardTick();
+        Assert.False(o.Overlay.OutroShown);
+        o.PlayedSkew = 7.5;
+        o.GuardTick();
+        Assert.True(o.Overlay.OutroShown);
+        Assert.True(outro.IsVisible);
+    }, cap: 10);
+
+    [Fact]
+    public Task Credit_outro_holds_at_natural_end_releases_queued_link_and_panic_cancels_it() => Run((o, v, opened, url) =>
+    {
+        Action? fireOutro = null;
+        TimeSpan armedDelay = default;
+        var disposed = false;
+        o.Overlay.ArmOutroTimer = (fire, delay) => { fireOutro = fire; armedDelay = delay; return new Callback(() => disposed = true); };
+
+        var badge = o.CreditButton(url);
+        var outro = o.Overlay.CreditOutro(url);
+        o.CreditPressed(url);
+        Assert.True(Tick(badge).IsVisible);
+
+        // Media ends before early outro started: holds for full OutroMs, opens queued link now, GuardTick stands down.
+        o.OnNaturalVideoEnd();
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(o.Overlay.OutroHolding);
+        Assert.True(outro.IsVisible);
+        Assert.True(v.IsPlaying);
+        Assert.Equal(TimeSpan.FromMilliseconds(ScrolllerCreditRules.OutroMs), armedDelay);
+        Assert.Equal(new[] { "https://scrolller.com/r/test_sub" }, opened);
+        o.FrameTs = Stopwatch.GetTimestamp() - 10 * Stopwatch.Frequency;
+        o.GuardTick();
+        Assert.True(v.IsPlaying);   // output-lost guard stands down while end card holds
+
+        // Panic cancels the hold immediately and disposes the pending timer; a stale callback is a no-op.
+        v.ForceCleanup();
+        Assert.True(disposed);
+        Assert.False(v.IsPlaying);
+        Assert.False(o.Overlay.OutroHolding);
+        Assert.False(outro.IsVisible);
+        fireOutro?.Invoke();
+        Assert.False(v.IsPlaying);
+    });
+
+    [Fact]
+    public Task Credit_outro_finishes_when_hold_timer_completes_and_skips_extra_hold_after_full_early_outro() => Run((o, v, opened, url) =>
+    {
+        Action? fireOutro = null;
+        o.Overlay.ArmOutroTimer = (fire, _) => { fireOutro = fire; return new Callback(() => { }); };
+        var outro = o.Overlay.CreditOutro(url);
+        o.OnNaturalVideoEnd();
+        Assert.True(o.Overlay.OutroHolding);
+        Assert.True(v.IsPlaying);
+        fireOutro!();
+        Assert.False(o.Overlay.OutroHolding);
+        Assert.False(v.IsPlaying);
+        Assert.False(outro.IsVisible);
+    });
+
+    [Fact]
+    public Task Strict_clip_credit_outro_is_not_clickable() => Run((o, v, opened, url) =>
+    {
+        var outro = o.Overlay.CreditOutro(url);
+        var card = Assert.Single(global::Avalonia.LogicalTree.LogicalExtensions.GetLogicalDescendants(outro).OfType<Button>());
+        Assert.False(card.IsHitTestVisible);
+        Assert.Null(card.Cursor);
+        card.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Empty(opened);
+    }, strict: true);
+
+    private sealed class Callback(Action onDispose) : IDisposable { public void Dispose() => onDispose(); }
+
     private static IconGlyph Tick(Button button) => (IconGlyph)((StackPanel)((Border)button.Content!).Child!).Children[1];
 
-    private static Task Run(Action<CountingOverlay, MandatoryVideoScheduler, List<string>, string> body, bool strict = false, int cap = 0)
+    private static Task Run(Action<CountingOverlay, MandatoryVideoScheduler, List<string>, string> body, bool strict = false, int cap = 0, bool floating = false)
         => AvaloniaTestDispatcher.RunAsync(() =>
     {
         var s = CoreSettings.Current;
-        var saved = (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled);
+        var saved = (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.MandatoryVideoFloating);
         var post = CoreDispatch.PostProvider;
         var opener = MandatoryVideoOverlay.CreditOpener;
         var url = $"https://v.scrolller.com/remote-{Guid.NewGuid():N}.mp4";
@@ -167,7 +293,7 @@ public sealed class MandatoryVideoRemoteTests
         o.Overlay.Scheduler = v;
         try
         {
-            (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled) = (cap, false, false);
+            (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.MandatoryVideoFloating) = (cap, false, false, floating);
             CoreDispatch.PostProvider = a => a();
             MandatoryVideoOverlay.CreditOpener = link => { opened.Add(link); return true; };
             Assert.True(v.Trigger(strictOverride: strict, path: url));
@@ -181,7 +307,7 @@ public sealed class MandatoryVideoRemoteTests
             v.Stop();
             MandatoryVideoOverlay.CreditOpener = opener;
             CoreDispatch.PostProvider = post;
-            (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled) = saved;
+            (s.VideoMaxDurationSeconds, s.VideoCutRandomStart, s.StrictLockEnabled, s.MandatoryVideoFloating) = saved;
         }
         return Task.CompletedTask;
     });
@@ -191,8 +317,9 @@ public sealed class MandatoryVideoRemoteTests
     {
         public readonly MandatoryVideoOverlay Overlay;
         public int Plays;
+        public Decoder LastDecoder = null!;
         public CountingOverlay(TimeProvider time) =>
-            Overlay = new MandatoryVideoOverlay(() => { Plays++; return new Decoder(); }) { Time = time };
+            Overlay = new MandatoryVideoOverlay(() => { Plays++; return LastDecoder = new Decoder(); }) { Time = time };
         public Button CreditButton(string path) => Overlay.CreditButton(path);
         public void CreditPressed(string path) => Overlay.CreditPressed(path);
         public void OpenQueuedCreditLink() => Overlay.OpenQueuedCreditLink();
