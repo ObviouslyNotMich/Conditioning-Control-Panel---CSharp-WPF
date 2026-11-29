@@ -47,7 +47,8 @@ internal sealed partial class MandatoryVideoOverlay
             if (url != null) BrowserVideoSurface.StoodDown = true;   // no engine: LibVLC from now on
             return false;
         }
-        _playback = _browser = new BrowserPlayback(this, views);
+        _browser = new BrowserPlayback(this, views);
+        System.Threading.Volatile.Write(ref _playback, _browser);
         PlayerVolume = EffectivePlayerVolume;
         for (var i = 0; i < views.Count; i++)
         {
@@ -108,7 +109,7 @@ internal sealed partial class MandatoryVideoOverlay
                 if (message.TryGetProperty("durationMs", out var d) && d.TryGetDouble(out var len))
                 {
                     _browser!.LengthMs = (long)len;
-                    if (len > 0 && double.IsFinite(len)) System.Threading.Volatile.Write(ref _primaryDurationSeconds, len / 1000.0);
+                    if (!_closing && len > 0 && double.IsFinite(len)) System.Threading.Volatile.Write(ref _primaryDurationSeconds, len / 1000.0);
                 }
                 break;
             case "playing":

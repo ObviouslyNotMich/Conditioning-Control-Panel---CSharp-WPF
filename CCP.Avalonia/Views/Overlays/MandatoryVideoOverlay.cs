@@ -81,7 +81,8 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         private Media? _media;
         private VlcFrameSink? _sink;
         private WriteableBitmap? _fill;
-        private bool _closing, _didDuck, _attention, _gracePaused, _graceConsumed, _safetyLengthArmed;
+        private volatile bool _closing;
+        private bool _didDuck, _attention, _gracePaused, _graceConsumed, _safetyLengthArmed;
         /// <summary>WPF _safetyTimer / _fallbackSafetyTimer: wall clock, length + 5 s (else the fallback).
         /// Only a grace pause suspends it; a voice pause (PausePrimary) does not.</summary>
         internal readonly ConditioningControlPanel.Services.Video.VideoSafetyDeadline SafetyDeadline = new();
@@ -214,19 +215,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
         {
             try
             {
-                if (!_closing)
+                if (_closing) return 0;
+                var playback = Volatile.Read(ref _playback);
+                if (playback != null && (playback is not NativeMandatoryPlayback || Dispatcher.UIThread.CheckAccess()))
                 {
-                    var playback = Volatile.Read(ref _playback);
-                    if (playback != null && (playback is not NativeMandatoryPlayback || Dispatcher.UIThread.CheckAccess()))
-                    {
-                        var len = playback.Length;
-                        if (len > 0)
-                        {
-                            var sec = len / 1000.0;
-                            Volatile.Write(ref _primaryDurationSeconds, sec);
-                            return sec;
-                        }
-                    }
+                    var len = playback.Length;
+                    if (len > 0) return len / 1000.0;
                 }
                 var cached = Volatile.Read(ref _primaryDurationSeconds);
                 return cached > 0 && double.IsFinite(cached) ? cached : 0;
@@ -381,7 +375,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (_playbackFactory != null)
             {
                 _playingEngine = PlaybackEngineForTests?.Invoke();
-                _playback = _playbackFactory();
+                Volatile.Write(ref _playback, _playbackFactory());
                 FirstFrameMs = 0;
                 FrameTs = Stopwatch.GetTimestamp();
                 if (Floating) { _surfaces.Add(Build(null, strict)); RevealVideoSurfaces(); }
@@ -411,14 +405,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             if (browser) { StartBrowserClocks(path); return true; }
             if (RoutedPlaybackForTests is { } routedPlayback)
             {
-                _playback = routedPlayback();
+                Volatile.Write(ref _playback, routedPlayback());
                 return true;
             }
 
             // WPF VideoService.cs:3494: software decode unless the user opted into GPU decode.
             _playingEngine = vlc;
-            _player = new MediaPlayer(vlc!) { EnableHardwareDecoding = s.VideoForceHardwareDecoding };
-            _playback = new NativeMandatoryPlayback(_player);
+            Volatile.Write(ref _player, new MediaPlayer(vlc!) { EnableHardwareDecoding = s.VideoForceHardwareDecoding });
+            Volatile.Write(ref _playback, new NativeMandatoryPlayback(_player!));
             ApplyVolume(_player);
             var blur = s.VideoBlurredBackgroundEnabled;
             Media? sinkMedia = null;
@@ -478,7 +472,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
             _player.Paused += (_, _) => Dispatcher.UIThread.Post(() => { if (_player == live) _refreshFloating?.Invoke(); });
             _player.LengthChanged += (_, e) =>
             {
-                if (_player != live || e.Length <= 0) return;
+                if (_closing || !ReferenceEquals(Volatile.Read(ref _player), live) || e.Length <= 0) return;
                 Volatile.Write(ref _primaryDurationSeconds, e.Length / 1000.0);
             };
             _player.TimeChanged += (_, e) =>
@@ -1548,11 +1542,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Overlays
                 var owner = _playingEngine;
                 var media = _media;
                 var sink = _sink;
-                _playback = null;
+                Volatile.Write(ref _player, null);
+                Volatile.Write(ref _playback, null);
                 Volatile.Write(ref _primaryDurationSeconds, 0);
                 _browser = null;
                 CloseControlHosts();
-                _player = null;
                 _playingEngine = null;
                 _media = null;
                 _sink = null;

@@ -31,7 +31,7 @@ public sealed class RemoteScreenFeedHeadTests
 
     private sealed class StillTime : TimeProvider, ITimer
     {
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan due, TimeSpan period) => this;
+        public override ITimer CreateTimer(TimerCallback cb, object? state, TimeSpan due, TimeSpan period) => this;
         public bool Change(TimeSpan due, TimeSpan period) => true;
         public void Dispose() { }
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
@@ -57,57 +57,44 @@ public sealed class RemoteScreenFeedHeadTests
             EnsureApp();
             var s = CoreSettings.Current;
             var oldResetOnTypo = s.LockCardResetOnTypo;
+            var savedFill = RemoteScreenFeed.HeadFill;
             MainShellWindow? shell = null;
             try
             {
                 s.LockCardResetOnTypo = false;
+                // Construct without Show() to install HeadFill without starting MainShellWindow's render/animation loops.
                 shell = new MainShellWindow();
-                shell.Show();
                 RemoteScreenFeed.Open();
 
                 Assert.Null(LockCardWindow.RemoteSnapshot);
                 Assert.Null(RemoteScreenFeed.Read().LockText);
 
                 LockCardWindow.ShowOnAllMonitors("obey", repeats: 2, strictMode: false, isTest: true);
-                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
                 var card = LockCardWindow.Primary!;
                 var box = card.FindControl<TextBox>("TxtInput")!;
                 box.Focus();
 
                 var initial = RemoteScreenFeed.Read();
-                Assert.Equal("obey", initial.LockText);
-                Assert.Equal(0, initial.LockPos);
-                Assert.Equal(0, initial.LockTypos);
-                Assert.Equal(0, initial.LockDone);
+                Assert.Equal(("obey", 0, 0, 0), (initial.LockText, initial.LockPos, initial.LockTypos, initial.LockDone));
 
-                card.KeyTextInput("o");
-                card.KeyTextInput("b");
-                card.KeyTextInput("x");   // typo
-                Dispatcher.UIThread.RunJobs();
+                card.KeyTextInput("o"); card.KeyTextInput("b"); card.KeyTextInput("x");   // typo
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
 
                 var mid = RemoteScreenFeed.Read();
-                Assert.Equal("obey", mid.LockText);
-                Assert.Equal(3, mid.LockPos);
-                Assert.Equal(1, mid.LockTypos);
-                Assert.Equal(0, mid.LockDone);
+                Assert.Equal(("obey", 3, 1, 0), (mid.LockText, mid.LockPos, mid.LockTypos, mid.LockDone));
                 var midJson = RemoteScreenState.Build(mid)["lock"]!;
-                Assert.Equal("obey", midJson["text"]!.Value<string>());
-                Assert.Equal(3, midJson["pos"]!.Value<int>());
-                Assert.Equal(1, midJson["typos"]!.Value<int>());
-                Assert.Equal(0, midJson["done"]!.Value<int>());
+                Assert.Equal(("obey", 3, 1, 0), (midJson["text"]!.Value<string>(), midJson["pos"]!.Value<int>(), midJson["typos"]!.Value<int>(), midJson["done"]!.Value<int>()));
 
                 // Clear the box and finish repeat 1 of 2.
                 box.Text = "";
-                Dispatcher.UIThread.RunJobs();
-                foreach (var c in "obey") { card.KeyTextInput(c.ToString()); Dispatcher.UIThread.RunJobs(); }
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
+                foreach (var c in "obey") { card.KeyTextInput(c.ToString()); Dispatcher.UIThread.RunJobs(DispatcherPriority.Send); }
                 var afterFirst = RemoteScreenFeed.Read();
-                Assert.Equal("obey", afterFirst.LockText);
-                Assert.Equal(0, afterFirst.LockPos);
-                Assert.Equal(1, afterFirst.LockTypos);
-                Assert.Equal(1, afterFirst.LockDone);
+                Assert.Equal(("obey", 0, 1, 1), (afterFirst.LockText, afterFirst.LockPos, afterFirst.LockTypos, afterFirst.LockDone));
 
                 // Finish repeat 2 of 2: CompleteCard clears snapshot immediately.
-                foreach (var c in "obey") { card.KeyTextInput(c.ToString()); Dispatcher.UIThread.RunJobs(); }
+                foreach (var c in "obey") { card.KeyTextInput(c.ToString()); Dispatcher.UIThread.RunJobs(DispatcherPriority.Send); }
                 Assert.True(card.IsCompleted);
                 Assert.Null(LockCardWindow.RemoteSnapshot);
                 Assert.Null(RemoteScreenFeed.Read().LockText);
@@ -116,7 +103,7 @@ public sealed class RemoteScreenFeedHeadTests
                 // Clean up completed card, then prove panic (ForceCloseAll) clears snapshot.
                 LockCardWindow.ForceCloseAll();
                 LockCardWindow.ShowOnAllMonitors("good girl", repeats: 1, strictMode: true, isTest: true);
-                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
                 Assert.Equal("good girl", RemoteScreenFeed.Read().LockText);
                 LockCardWindow.ForceCloseAll();
                 Assert.Null(LockCardWindow.RemoteSnapshot);
@@ -124,19 +111,17 @@ public sealed class RemoteScreenFeedHeadTests
 
                 // Prove normal window close clears snapshot too.
                 LockCardWindow.ShowOnAllMonitors("focus", repeats: 1, strictMode: false, isTest: true);
-                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
                 Assert.Equal("focus", RemoteScreenFeed.Read().LockText);
                 LockCardWindow.Primary!.Close();
-                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
                 Assert.Null(LockCardWindow.RemoteSnapshot);
                 Assert.Null(RemoteScreenFeed.Read().LockText);
             }
             finally
             {
-                LockCardWindow.ForceCloseAll();
-                RemoteScreenFeed.Close();
-                shell?.Close();
-                s.LockCardResetOnTypo = oldResetOnTypo;
+                LockCardWindow.ForceCloseAll(); RemoteScreenFeed.Close(); shell?.Close();
+                RemoteScreenFeed.HeadFill = savedFill; s.LockCardResetOnTypo = oldResetOnTypo;
             }
             return Task.CompletedTask;
         });
@@ -161,7 +146,7 @@ public sealed class RemoteScreenFeedHeadTests
                 scheduler.Trigger(forceTest: true);
                 Assert.True(scheduler.IsBusy);
                 BubbleCountResultWindow.ShowOnAllMonitors(correctAnswer: 14, strictMode: true, onComplete: ok => scheduler.OnComplete(ok));
-                Dispatcher.UIThread.RunJobs();
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
                 var win = BubbleCountResultWindow.OpenWindows[0];
                 var box = win.FindControl<TextBox>("TxtAnswer")!;
                 var submit = win.FindControl<Button>("BtnSubmit")!;
@@ -171,38 +156,31 @@ public sealed class RemoteScreenFeedHeadTests
                 {
                     box.Text = guess;
                     submit.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-                    Dispatcher.UIThread.RunJobs();
+                    Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
                 }
 
-                Assert.Equal(14, BubbleCountHost.Instance.LastCorrectAnswer);
-                Assert.Equal(11, BubbleCountHost.Instance.LastAnswer);
-                var inputs = RemoteScreenFeed.Read();
-                Assert.Equal(false, inputs.CountRight);
-                Assert.Equal(14, inputs.CountN);
-                Assert.Equal(11, inputs.CountAnswer);
-                var countJson = RemoteScreenState.Build(inputs)["count"]!;
-                Assert.Equal(14, countJson["n"]!.Value<int>());
-                Assert.Equal(11, countJson["answer"]!.Value<int>());
-                Assert.False(countJson["right"]!.Value<bool>());
-
-                // ForceCloseAll clears the cached result answers.
-                BubbleCountResultWindow.ForceCloseAll();
+                // Cached answers clear right after completion so a later escaped round cannot leak Round 1.
                 Assert.Null(BubbleCountHost.Instance.LastCorrectAnswer);
                 Assert.Null(BubbleCountHost.Instance.LastAnswer);
+                var inputs = RemoteScreenFeed.Read();
+                Assert.Equal((false, (int?)14, (int?)11), (inputs.CountRight, inputs.CountN, inputs.CountAnswer));
+                var countJson = RemoteScreenState.Build(inputs)["count"]!;
+                Assert.Equal((14, 11, false), (countJson["n"]!.Value<int>(), countJson["answer"]!.Value<int>(), countJson["right"]!.Value<bool>()));
+
+                // A subsequent round that ends before the answer window must not reuse Round 1's numbers.
+                scheduler.Trigger(forceTest: true);
+                scheduler.OnComplete(false);
+                var round2 = RemoteScreenFeed.Read();
+                Assert.Equal((false, (int?)null, (int?)null), (round2.CountRight, round2.CountN, round2.CountAnswer));
 
                 // Expiry clears the screen feed count fields.
                 now = now.AddSeconds(21);
                 var expired = RemoteScreenFeed.Read();
-                Assert.Null(expired.CountRight);
-                Assert.Null(expired.CountN);
-                Assert.Null(expired.CountAnswer);
+                Assert.Equal(((bool?)null, (int?)null, (int?)null), (expired.CountRight, expired.CountN, expired.CountAnswer));
             }
             finally
             {
-                BubbleCountResultWindow.ForceCloseAll();
-                scheduler.ForceCleanup();
-                scheduler.Dispose();
-                RemoteScreenFeed.Close();
+                BubbleCountResultWindow.ForceCloseAll(); scheduler.ForceCleanup(); scheduler.Dispose(); RemoteScreenFeed.Close();
                 (s.BubbleCountStrictLock, s.DualMonitorEnabled, CoreEngine.BubbleCount, RemoteScreenFeed.Now) = saved;
             }
             return Task.CompletedTask;

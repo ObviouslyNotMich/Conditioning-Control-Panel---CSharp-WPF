@@ -479,7 +479,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             _allWindows.Clear();
 
-            _onComplete?.Invoke(success);
+            try { _onComplete?.Invoke(success); }
+            finally
+            {
+                LastCorrectAnswer = null;
+                LastAnswer = null;
+            }
         }
 
         protected override void OnClosed(EventArgs e)
@@ -489,7 +494,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if (!_isCompleted && _isPrimary)
             {
-                _onComplete?.Invoke(false);
+                try { _onComplete?.Invoke(false); }
+                finally
+                {
+                    LastCorrectAnswer = null;
+                    LastAnswer = null;
+                }
             }
             base.OnClosed(e);
         }
