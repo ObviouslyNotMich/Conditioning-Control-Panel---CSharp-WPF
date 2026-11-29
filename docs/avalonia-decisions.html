@@ -1809,5 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-gif-cascade-run-when-clear-panic-cancel">2026-11-29: ChaosGifCascadeOverlay.CloseActive cancels pending RunWhenClear waiters via onExpired (chaos-gif-cascade; worker)</h2>
+<ul>
+<li>Decision: <code>ChaosGifCascadeOverlay.CloseActive()</code> (panic <code>gif-cascade</code>, run teardown, Emi/BackRoom stop) stops every pending <code>RunWhenClear</code> timer and invokes its <code>onExpired</code> callback instead of letting the timer fire <code>action</code> on the next poll.</li>
+<li>Why: WPF leaves the 500 ms timer running after <code>CloseActive()</code> sets <code>_active = null</code>, so the next tick sees <code>!IsRaining</code> and runs <code>action</code> (relying on each caller's own stop guard). Cancelling in <code>CloseActive()</code> is strictly safer on panic and teardown, prevents orphaned timers, and still honours the unconditional <code>onExpired</code> latch-release contract documented on WPF <code>ChaosGifCascadeOverlay.cs:137-141</code>.</li>
+<li>Proof: <code>ChaosGifCascadeOverlayTests.RunWhenClear_panic_and_CloseActive_cancel_pending_waits_and_release_BubblePayloadHost</code>.</li>
+</ul>
 </body>
 </html>
