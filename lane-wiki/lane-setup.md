@@ -1,0 +1,12 @@
+# Lane Setup & Conventions (`agy3-scout1`)
+
+- **2026-11-29**: Checked out `CC-Labs-it/Conditioning-Control-Panel@ab1886865dc0654fd70e156242bf79562fd8ac83` (`sync/73-linux`, "Merge pull request #5926 from CC-Labs-it/feat/linux-presets-door") as local branch `agy/base`.
+- **2026-11-29**: Added `fork` remote pointing to `https://github.com/ObviouslyNotMich/Conditioning-Control-Panel---CSharp-WPF.git`.
+- **2026-11-29**: Extracted `.agents/skills` from `origin/chore/agents-skills-port` into `~/.agents/skills/` and mirrored to `~/.gemini/skills/`.
+- **2026-11-29**: Created a detached read-only reference worktree at `/home/antigravity/wpf-main` at `CC-Labs-it/Conditioning-Control-Panel@3e548931e9b4a8315efaa509e1ff16026adb3c36` (`origin/main`, release 7.4.2). As of 2026-11-29, 1,121 `.cs`/`.xaml` files under `ConditioningControlPanel/` differed between `agy/base` (`ab1886865d`) and `origin/main` (`3e548931e9`); reading WPF from `/home/antigravity/wpf-main` ensured exact `origin/main` line citations while checking `agy/base` surfaced 7.3 vs 7.4.2 drift.
+- **2026-11-29**: Fetched all 558 open PRs on `CC-Labs-it/Conditioning-Control-Panel` (GitHub REST API pages 1..6; 381 Avalonia/port/Linux-related) plus GraphQL changed-file lists (paginated at 25 PRs / 40 files after `first: 100` returned HTTP 502) into `/home/antigravity/scout-cache/`, queried via `check_prs.py` (`search`, `by-file`, `files`, `diff`). Fixed a `files: null` `AttributeError` in `check_prs.py` after Batch 1 worker `chaos-flash-overlay` (`e09d0534`) surfaced it.
+- **2026-11-29**: Concurrency cap lesson — on this 2 CPU / 8 GB RAM VM, running 5 concurrent subagents correlated with transient `generic::failed_precondition: sandbox is terminating` failures (`rt-engine-fetch` `c28389b3`, `views-settings-emidesk` `f18e4d3e`, `Batch 3 verifier` `94e34396`). Capping concurrency at 3 active subagents eliminated sandbox terminations for the rest of the lane.
+- **2026-11-29**: Read-only scout rule: zero edits to tracked repo files, zero `dotnet build`/`dotnet test` runs, zero row branches pushed. Only orphan branch `agy/report-agy3-scout1` (containing `swarm-report-agy3-scout1.md` and `lane-wiki/`) is pushed to `fork`.
+- **2026-11-29**: Owner-area exclusions (skip all gaps in): Super, Brain Drain / Undertow, installer, signing, release path, presets door, pink comfort.
+
+Related: [index.md](index.md), [open-pr-collisions.md](open-pr-collisions.md), [row-findings.md](row-findings.md), [retro.md](retro.md).
