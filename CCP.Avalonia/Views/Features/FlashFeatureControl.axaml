@@ -16,6 +16,7 @@
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:pv="using:ConditioningControlPanel.Avalonia.Controls.Preview"
              xmlns:ctl="clr-namespace:ConditioningControlPanel.Avalonia.Views.Controls"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.FlashFeatureControl">
 
@@ -416,19 +417,13 @@
                 <super:SuperBox x:Name="SuperBoxMain" Kind="FlickerDeck"/>
             </StackPanel>
 
-            <!-- SIDE ART. Mod-aware image background; WPF scrim kept verbatim. -->
+            <!-- SIDE CARD -> LIVE PREVIEW: framed slice of a plain desktop where Flash Images plays
+                 with fake pictures. Keeps x:Name="SideArt", size and AdaptiveSideArt collapse. -->
             <Border x:Name="SideArt" Grid.Column="1" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    Background="{StaticResource SectionHueStudioWashBrush}"
+                    Background="#06050D"
                     VerticalAlignment="Stretch" MinHeight="200">
-                <Border CornerRadius="12">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0%,100%" EndPoint="0%,0%">
-                            <GradientStop Color="#66000000" Offset="0"/>
-                            <GradientStop Color="#00000000" Offset="0.45"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
-                </Border>
+                <pv:EffectPreview Scene="flash"/>
             </Border>
         </Grid>
 

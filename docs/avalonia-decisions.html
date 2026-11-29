@@ -1809,5 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-live-preview-host-skia-draw">2026-11-29: Live Preview host draws Flash preview through a compact Skia draw list and bundled clock font (s20-preview-host; worker)</h2>
+<ul>
+<li>Decision: <code>FlashPreviewScene</code> uses the shared Core flash physics (<code>FlashPlacement</code>, <code>FlashMotion</code>, <code>FlashCorners</code>, <code>FlashExit</code>, <code>FlashShatter</code>) with a self-contained Skia draw list instead of porting WPF's <code>FlashLayer</code> and <code>CompositorEngine</code>; <code>EffectPreview</code> rasters the visible scene band into a half-resolution <code>WriteableBitmap</code> driven by <code>FrameClock</code> and <code>EffectiveVisibility</code>; <code>PreviewDesktop</code> loads bundled <code>CCPSans-Bold.ttf</code> off Windows (falling back to <code>Segoe UI</code> / default bold).</li>
+<li>Why: WPF's <code>FlashLayer</code> is 1,416 lines of Win32/Deck/Whirlpool compositor state that the Avalonia head does not use, while all flash physics are already in <code>CCP.Core</code>. Baking the visible band into a locked <code>WriteableBitmap</code> matches WPF's half-resolution <code>FxSurface</code> and works identically under live and headless renderers without child overlay controls.</li>
+<li>Alternatives: port <code>CompositorEngine</code> + <code>FlashLayer</code> into <code>CCP.Avalonia</code>; use <code>ICustomDrawOperation</code> directly (would skip half-resolution band caching and require a Skia lease in headless tests).</li>
+</ul>
 </body>
 </html>

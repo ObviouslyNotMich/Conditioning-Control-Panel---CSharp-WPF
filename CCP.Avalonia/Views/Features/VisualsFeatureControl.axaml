@@ -16,6 +16,7 @@
              xmlns:sessionLock="using:ConditioningControlPanel.Avalonia.Views.Features"
              xmlns:loc="clr-namespace:ConditioningControlPanel.Avalonia.Localization"
              xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+             xmlns:pv="using:ConditioningControlPanel.Avalonia.Controls.Preview"
              x:Class="ConditioningControlPanel.Avalonia.Views.Features.VisualsFeatureControl">
 
     <!-- Velvet Kit 2 density pass. The root stays a StackPanel: MainWindow.SessionFeatureLock.cs
@@ -144,13 +145,13 @@
                 </Border>
             </StackPanel>
 
-            <!-- SIDE CARD, no art: the page's own glyph, huge and nearly transparent, on the section wash. -->
+            <!-- SIDE CARD -> LIVE PREVIEW: this page owns Flash Size, Opacity and Fade, so it shows
+                 the same Flash preview as the Flash page (Controls/Preview). -->
             <Border Grid.Column="1" Margin="10,0,0,0" CornerRadius="14"
                     BorderThickness="2" BorderBrush="{StaticResource VelvetCardBorderBrush}"
-                    Background="{StaticResource SectionHueStudioWashBrush}"
+                    Background="#06050D"
                     VerticalAlignment="Stretch" MinHeight="200">
-                <fx:IconGlyph Kind="Eye" Variant="Filled" Size="120" Opacity="0.18"
-                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <pv:EffectPreview Scene="flash"/>
             </Border>
         </Grid>
 

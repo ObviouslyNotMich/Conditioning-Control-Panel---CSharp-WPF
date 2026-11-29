@@ -161,6 +161,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 $" | bubbles {(settings.BubblesEnabled ? "on" : "off")} | video {(settings.MandatoryVideosEnabled ? "on" : "off")}" +
                 $" | subliminal {(settings.SubliminalEnabled ? "on" : "off")}");
             if (CoreSettings.Current.AudioOnlySession) Platform.LayeredAudio.Instance?.Start(ignoreMasterToggle: true);
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
         }
 
         /// <summary>WPF StopEngine. Saved flags are left alone; <see cref="OnEngineStopped"/> clears the screen.
@@ -214,6 +215,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             StopEngineRamp();
             Views.Controls.AppSettings.AudioSettingsBinder.RaiseChanged(); // WPF restores session settings before StopEngine
             EngineStopped?.Invoke(this, EventArgs.Empty);
+            global::ConditioningControlPanel.Avalonia.Controls.AmbientFxCanvas.Env.RaiseMotionGateChanged();
             // A paused session keeps its labels, lock and pause button (WPF StopEngine leaves them).
             if (App.Sessions?.IsRunning == true) { SetPauseButton(App.Sessions.IsPaused); OnSessionTick(); return; }
             // WPF OnSessionStopped: the session button and the dials come back on every exit path.

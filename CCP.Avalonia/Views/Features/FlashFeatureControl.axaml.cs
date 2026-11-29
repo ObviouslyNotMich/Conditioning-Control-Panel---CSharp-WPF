@@ -84,7 +84,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
             LoadFromSettings();
 
-            Helpers.ModArt.BindFeaturePlates(this, "features/flash.png", HeroArt, SideArt);
+            Helpers.ModArt.BindFeaturePlates(this, "features/flash.png", HeroArt, null);
         }
 
         // ---- settings instance tracking (WPF: SettingsHook + ISettingsRebindable) --------------

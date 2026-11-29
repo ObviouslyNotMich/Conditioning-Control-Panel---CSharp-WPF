@@ -1464,6 +1464,10 @@ namespace ConditioningControlPanel.Avalonia.Controls
                 CoreSettings.Current.MotionLevel, Platform.UiMotionPreference.AnimationsEnabled,
                 CoreSettings.Current.GentleVisuals);
 
+            /// <summary>WPF MotionFx.PanelQuiet: engine or session running while Auto Performance Mode is on.</summary>
+            public static bool PanelQuiet =>
+                (CoreEngine.IsRunning || CoreSession.IsSessionRunning) && CoreSettings.Current.AutoPerformanceMode;
+
             /// <summary>MotionFx.AllowAmbientLoops, now the real gate.</summary>
             public static bool AllowAmbientLoops =>
                 Level == MotionLevel.Full && AllowAmbientMotion(CurrentTier);
