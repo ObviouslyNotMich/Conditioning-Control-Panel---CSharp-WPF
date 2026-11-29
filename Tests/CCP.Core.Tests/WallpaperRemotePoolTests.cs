@@ -35,9 +35,10 @@ public sealed class WallpaperRemotePoolTests : IDisposable
     {
         public string? Original = "original";
         public bool RestoreSucceeds = true;
+        public Func<string, bool>? ApplyPredicate;
         public List<string> Applied = new(), Restored = new();
         public string? Capture() => Original;
-        public bool Apply(string path) { Applied.Add(path); return true; }
+        public bool Apply(string path) { if (ApplyPredicate != null && !ApplyPredicate(path)) return false; Applied.Add(path); return true; }
         public bool Restore(string snapshot) { Restored.Add(snapshot); return RestoreSucceeds; }
     }
     private static FypAssetManifest.Entry RemoteEntry(string id, string url, string type = "image") =>
@@ -188,7 +189,7 @@ public sealed class WallpaperRemotePoolTests : IDisposable
     public async Task EnforceRemoteMaxAge_RotatesExpiredDeletesTempAndOffSwitchRestoresDesktop()
     {
         (CoreSettings.Current.MediaSource, CoreSettings.Current.RemoteMediaConsented) = ("online", true);
-        var now = new DateTime(2026, 11, 29, 12, 0, 0, DateTimeKind.Utc);
+        var now = DateTime.UtcNow;
         var (oldCached, freshCached) = (WriteCacheFile("old.jpg", now - TimeSpan.FromHours(25)), WriteCacheFile("fresh.jpg", now - TimeSpan.FromHours(1)));
         var desktop = new Desktop();
         var host = NewHost(desktop);
@@ -210,21 +211,51 @@ public sealed class WallpaperRemotePoolTests : IDisposable
     }
 
     [Fact]
-    public async Task Shutdown_DeletesInFlightRemoteFilesThatLandAfterClose()
+    public async Task OffSwitchAndShutdown_DeleteInFlightDownloads_AndFailedLocalRotationAppliesNeutralCover()
     {
-        (CoreSettings.Current.MediaSource, CoreSettings.Current.RemoteMediaConsented) = ("online", true);
+        var s = CoreSettings.Current;
+        (s.MediaSource, s.RemoteMediaConsented) = ("online", true);
         var cached = WriteCacheFile("inflight.jpg");
-        var gate = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate1 = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var desktop = new Desktop();
         var host = NewHost(desktop);
         host.FetchRemote = _ => Batch(RemoteEntry("scrolller/test/in", "https://cdn.scrolller.com/inflight.jpg"));
-        host.DownloadRemote = (_, _, _) => gate.Task;
+        host.DownloadRemote = (_, _, _) => gate1.Task;
 
+        // 1. Off-switch (EnforceRemoteMaxAgeAsync(all: true)) discards in-flight downloads and cancels retry.
         Assert.False(await host.ShuffleAsync());
-        Assert.True(await host.ShutdownAsync());
-        gate.SetResult(cached);
+        Assert.Equal(0, await host.EnforceRemoteMaxAgeAsync(all: true));
+        gate1.SetResult(cached);
         await host.RemoteFillTask; await host.WhenIdle;
-        Assert.True(!host.IsActive && desktop.Applied.Count == 0);
+        Assert.True(!host.IsActive && desktop.Applied.Count == 0 && Directory.GetFiles(_tempDir).Length == 0);
+
+        // 2. Failed remote -> local rotation with deleted original still applies neutral cover before deleting remote temp.
+        var local = Path.Combine(_localDir, "local.jpg");
+        File.WriteAllBytes(local, [0xFF, 0xD8, 0xFF, 0xD9]);
+        host.DownloadRemote = (_, _, _) => Task.FromResult<string?>(cached);
+        s.WallpaperSourceFolder = Directory.CreateDirectory(Path.Combine(_root, "empty2")).FullName;
+        Assert.False(await host.ShuffleAsync());
+        await host.RemoteFillTask; await host.WhenIdle;
+        Assert.True(host.IsActive && desktop.Applied.Count == 1);
+        s.WallpaperSourceFolder = _localDir;
+        desktop.RestoreSucceeds = false;
+        desktop.ApplyPredicate = p => !string.Equals(p, local, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(1, await host.EnforceRemoteMaxAgeAsync(all: true));
+        Assert.False(host.IsActive);
+        Assert.Equal(Path.Combine(_neutralDir, "wallpaper-neutral.bmp"), desktop.Applied.Last());
         Assert.Empty(Directory.GetFiles(_tempDir));
+
+        // 3. Shutdown deletes in-flight remote files that land after close.
+        var gate2 = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var desktop2 = new Desktop();
+        var host2 = NewHost(desktop2);
+        host2.FetchRemote = _ => Batch(RemoteEntry("scrolller/test/in2", "https://cdn.scrolller.com/inflight.jpg"));
+        host2.DownloadRemote = (_, _, _) => gate2.Task;
+        s.WallpaperSourceFolder = Path.Combine(_root, "empty2");
+        Assert.False(await host2.ShuffleAsync());
+        Assert.True(await host2.ShutdownAsync());
+        gate2.SetResult(cached);
+        await host2.RemoteFillTask; await host2.WhenIdle;
+        Assert.True(!host2.IsActive && desktop2.Applied.Count == 0 && Directory.GetFiles(_tempDir).Length == 0);
     }
 }

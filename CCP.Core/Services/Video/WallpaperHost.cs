@@ -28,8 +28,9 @@ public sealed class WallpaperHost
     private Task _tail = Task.CompletedTask, _remoteFillTask = Task.CompletedTask;
     private string? _original, _current;
     private bool _closed, _remoteFillInFlight, _remoteActivationPending, _remoteRetryConsumed;
-    private int _stopGen, _pendingStopGen;
-    public bool IsActive { get; private set; }
+    private volatile bool _isActive;
+    private int _stopGen, _pendingStopGen, _purgeGen;
+    public bool IsActive => _isActive;
     public Task WhenIdle { get { lock (_gate) return _tail; } }
     internal Task RemoteFillTask { get { lock (_remoteLock) return _remoteFillTask; } }
     internal Func<CancellationToken, Task<(List<FypAssetManifest.Entry> Entries, string? Error)>> FetchRemote { get; set; } = DefaultFetchRemote;
@@ -64,17 +65,27 @@ public sealed class WallpaperHost
         lock (_remoteLock) { _remoteActivationPending = false; _remoteRetryConsumed = false; }
         return Queue(() => Restore(), false);
     }
-    public Task<int> EnforceRemoteMaxAgeAsync(bool all = false) => Queue(() => EnforceRemoteMaxAgeCore(all), 0);
+    public Task<int> EnforceRemoteMaxAgeAsync(bool all = false)
+    {
+        if (all)
+        {
+            Interlocked.Increment(ref _stopGen);
+            Interlocked.Increment(ref _purgeGen);
+            lock (_remoteLock) { _remoteActivationPending = false; _remoteRetryConsumed = false; }
+        }
+        return Queue(() => EnforceRemoteMaxAgeCore(all), 0);
+    }
     public Task<bool> ShutdownAsync()
     {
         Interlocked.Increment(ref _stopGen);
+        Interlocked.Increment(ref _purgeGen);
         lock (_remoteLock) { _closed = true; _remoteActivationPending = false; _remoteRetryConsumed = false; }
         return Queue(() => { var ok = Restore(); ReleaseRemotePool(); return ok; }, false);
     }
     private bool ShuffleCore(bool allowRemoteFill)
     {
         if (IsClosed()) return false;
-        if (!IsActive && !string.IsNullOrEmpty(CoreSettings.Current.WallpaperOriginalPath)) Restore(once: true);
+        if (!_isActive && !string.IsNullOrEmpty(CoreSettings.Current.WallpaperOriginalPath)) Restore(once: true);
         var custom = CoreSettings.Current.WallpaperSourceFolder;
         var folder = Directory.Exists(custom) ? custom : Path.Combine(CorePaths.EffectiveAssets, "wallpapers");
         var localPool = Directory.Exists(folder) ? Directory.GetFiles(folder)
@@ -94,7 +105,7 @@ public sealed class WallpaperHost
         }
         if (allowRemoteFill && remoteEnabled) KickRemoteFill();
         if (localPool.Length == 0 && remotePool.Length == 0) { if (allowRemoteFill) _offerRemote?.Invoke(); return false; }
-        if (!IsActive)
+        if (!_isActive)
         {
             _original = _platform.Capture();
             if (string.IsNullOrWhiteSpace(_original)) return false;
@@ -103,11 +114,19 @@ public sealed class WallpaperHost
         }
         var image = PickImage(localPool, remotePool);
         if (image == null) return false;
-        IsActive = true; // A failed write may still have changed part of the desktop.
+        var previous = _current;
+        _isActive = true; // A failed write may still have changed part of the desktop.
         _current = image;
         var applied = false;
         try { applied = _platform.Apply(image); }
-        finally { if (!applied) Restore(); }
+        finally
+        {
+            if (!applied)
+            {
+                if (ScrolllerCreditRules.IsScrolllerMedia(previous)) _current = previous;
+                Restore();
+            }
+        }
         if (!applied) return false;
         lock (_remoteLock) { _remoteActivationPending = false; _remoteRetryConsumed = false; }
         return true;
@@ -171,7 +190,7 @@ public sealed class WallpaperHost
         CoreSettings.Current.WallpaperOriginalPath = "";
         CoreSettings.SaveImmediate();
         _original = _current = null;
-        IsActive = false;
+        _isActive = false;
     }
     private int EnforceRemoteMaxAgeCore(bool all)
     {
@@ -185,7 +204,7 @@ public sealed class WallpaperHost
             if (all) _remoteActivationPending = false;
         }
         var current = _current;
-        var onDesktop = IsActive && current != null &&
+        var onDesktop = _isActive && current != null &&
             (stale.Contains(current, StringComparer.OrdinalIgnoreCase) || (all && ScrolllerCreditRules.IsScrolllerMedia(current)));
         if (stale.Count == 0 && !onDesktop) return 0;
         if (onDesktop)
@@ -217,20 +236,21 @@ public sealed class WallpaperHost
         catch (Exception ex) { Log.Warning("Wallpaper remote fill failed: {Error}", ex.Message); }
         finally { lock (_remoteLock) _remoteFillInFlight = false; }
         if (retryGen >= 0)
-            _ = Queue(() => !IsClosed() && !IsActive && retryGen == Volatile.Read(ref _stopGen) && ShuffleCore(allowRemoteFill: false), false);
+            _ = Queue(() => !IsClosed() && !_isActive && retryGen == Volatile.Read(ref _stopGen) && RemoteMediaEnabled() && ShuffleCore(allowRemoteFill: false), false);
     }
     private async Task<int> FillRemotePoolAsync()
     {
+        var purgeGen = Volatile.Read(ref _purgeGen);
         using var cts = new CancellationTokenSource(RemoteFetchTimeoutMs);
         var (entries, error) = await FetchRemote(cts.Token).ConfigureAwait(false);
         if (error != null || entries == null || entries.Count == 0) return -1;
         int wanted;
-        lock (_remoteLock) { if (_closed) return -1; wanted = Math.Max(0, RemotePoolTarget - _remotePool.Count); }
+        lock (_remoteLock) { if (_closed || purgeGen != Volatile.Read(ref _purgeGen) || !RemoteMediaEnabled()) return -1; wanted = Math.Max(0, RemotePoolTarget - _remotePool.Count); }
         if (wanted == 0) return -1;
         var materialized = new List<string>();
         foreach (var entry in entries)
         {
-            if (materialized.Count >= wanted || cts.IsCancellationRequested || IsClosed()) break;
+            if (materialized.Count >= wanted || cts.IsCancellationRequested || IsClosed() || purgeGen != Volatile.Read(ref _purgeGen) || !RemoteMediaEnabled()) break;
             if (!RemoteMediaFormats.Validate(entry, FeedMediaKind.Image, out _) || !IsWallpaperFormat(entry.Url)) continue;
             var cached = await DownloadRemote(entry.Url, MaxRemoteBytes, cts.Token).ConfigureAwait(false);
             if (string.IsNullOrEmpty(cached) || !File.Exists(cached)) continue;
@@ -244,11 +264,11 @@ public sealed class WallpaperHost
         bool discard;
         lock (_remoteLock)
         {
-            discard = _closed || !RemoteMediaEnabled();
+            discard = _closed || purgeGen != Volatile.Read(ref _purgeGen) || !RemoteMediaEnabled();
             if (!discard)
             {
                 _remotePool.AddRange(materialized);
-                if (_remoteActivationPending && !IsActive && _pendingStopGen == Volatile.Read(ref _stopGen))
+                if (_remoteActivationPending && !_isActive && _pendingStopGen == Volatile.Read(ref _stopGen))
                 {
                     _remoteActivationPending = false;
                     _remoteRetryConsumed = true;
@@ -283,7 +303,7 @@ public sealed class WallpaperHost
     private static bool RemoteMediaEnabled()
     {
         var s = CoreSettings.Current;
-        return s != null && ScrolllerCreditRules.WallpaperMediaEnabled(s.MediaSource, s.HasRemoteMediaConsent);
+        return s != null && ScrolllerPolicy.Enabled && ScrolllerCreditRules.WallpaperMediaEnabled(s.MediaSource, s.HasRemoteMediaConsent);
     }
     private static IReadOnlyList<string> RemoteChannels()
     {

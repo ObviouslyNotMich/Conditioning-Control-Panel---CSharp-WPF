@@ -216,37 +216,9 @@ public sealed class WallpaperHostTests
         var previous = WallpaperHead.Service;
         MainShellWindow? shell = null;
         // Fake desktop state: GNOME keys, or KDE screen id -> Image.
-        var state = new Dictionary<string, string>();
-        void Reset()
-        {
-            state.Clear();
-            if (desktopName == "GNOME")
-            {
-                state["picture-uri"] = "'" + new Uri(light).AbsoluteUri + "'";
-                state["picture-uri-dark"] = "'" + new Uri(dark).AbsoluteUri + "'";
-                state["picture-options"] = "'scaled'";
-            }
-            else { state["1"] = new Uri(light).AbsoluteUri; state["2"] = new Uri(dark).AbsoluteUri; }
-        }
+        var (state, Run, Reset) = FakeDesktop(desktopName, light, dark, assertGsettings: true);
         Reset();
         var original = new Dictionary<string, string>(state);
-        string? Run(string exe, string[] args)
-        {
-            if (desktopName == "GNOME")
-            {
-                Assert.Equal("gsettings", exe);
-                if (args[0] == "get") return state[args[2]];
-                state[args[2]] = args[3];
-                return "";
-            }
-            var script = args[3];
-            if (script.StartsWith("print(JSON"))
-                return System.Text.Json.JsonSerializer.Serialize(state.Select(kv => new[] { kv.Key, kv.Value }).ToArray());
-            var image = System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("writeConfig('Image', ") + 21)..script.LastIndexOf("); });")])!;
-            var only = script.Contains("String(d.id) !== ") ? System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("!== ") + 4)..script.IndexOf(") return;")]) : null;
-            foreach (var id in state.Keys.ToList()) if (only == null || only == id) state[id] = image;
-            return "";
-        }
         bool IsOriginal() => state.Count == original.Count && original.All(kv => state[kv.Key] == kv.Value);
         try
         {
@@ -296,6 +268,37 @@ public sealed class WallpaperHostTests
             Directory.Delete(folder, true);
         }
     });
+
+    private static (Dictionary<string, string> State, Func<string, string[], string?> Run, Action Reset) FakeDesktop(
+        string desktopName, string light, string dark, bool assertGsettings = false)
+    {
+        var state = new Dictionary<string, string>();
+        void Reset()
+        {
+            state.Clear();
+            if (desktopName == "GNOME") { state["picture-uri"] = "'" + new Uri(light).AbsoluteUri + "'"; state["picture-uri-dark"] = "'" + new Uri(dark).AbsoluteUri + "'"; state["picture-options"] = "'scaled'"; }
+            else { state["1"] = new Uri(light).AbsoluteUri; state["2"] = new Uri(dark).AbsoluteUri; }
+        }
+        string? Run(string exe, string[] args)
+        {
+            if (desktopName == "GNOME")
+            {
+                if (assertGsettings) Assert.Equal("gsettings", exe);
+                if (args[0] == "get") return state[args[2]];
+                state[args[2]] = args[3];
+                return "";
+            }
+            var script = args[3];
+            if (script.StartsWith("print(JSON"))
+                return System.Text.Json.JsonSerializer.Serialize(state.Select(kv => new[] { kv.Key, kv.Value }).ToArray());
+            var image = System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("writeConfig('Image', ") + 21)..script.LastIndexOf("); });")])!;
+            var only = script.Contains("String(d.id) !== ") ? System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("!== ") + 4)..script.IndexOf(") return;")]) : null;
+            foreach (var id in state.Keys.ToList()) if (only == null || only == id) state[id] = image;
+            return "";
+        }
+        return (state, Run, Reset);
+    }
+
     [Fact]
     public async Task PanicWallpaperEntryRestoresEvenWithoutShell()
     {
@@ -333,25 +336,9 @@ public sealed class WallpaperHostTests
         var saved = (s.WallpaperSourceFolder, s.WallpaperOriginalPath, s.WallpaperEnabled, s.WallpaperPulseSeconds, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented);
         var (previous, savedTempDirs, savedWebRoots) = (WallpaperHead.Service, ScrolllerHead.TempDirs, LegacyWebViewCaches.RootsProvider);
         MainShellWindow? shell = null;
-        var state = new Dictionary<string, string>();
-        void ResetDesktop()
-        {
-            state.Clear();
-            if (desktopName == "GNOME") { state["picture-uri"] = "'" + new Uri(light).AbsoluteUri + "'"; state["picture-uri-dark"] = "'" + new Uri(dark).AbsoluteUri + "'"; state["picture-options"] = "'scaled'"; }
-            else { state["1"] = new Uri(light).AbsoluteUri; state["2"] = new Uri(dark).AbsoluteUri; }
-        }
+        var (state, Run, ResetDesktop) = FakeDesktop(desktopName, light, dark);
         ResetDesktop();
         var originalState = new Dictionary<string, string>(state);
-        string? Run(string exe, string[] args)
-        {
-            if (desktopName == "GNOME") { if (args[0] == "get") return state[args[2]]; state[args[2]] = args[3]; return ""; }
-            var script = args[3];
-            if (script.StartsWith("print(JSON")) return System.Text.Json.JsonSerializer.Serialize(state.Select(kv => new[] { kv.Key, kv.Value }).ToArray());
-            var image = System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("writeConfig('Image', ") + 21)..script.LastIndexOf("); });")])!;
-            var only = script.Contains("String(d.id) !== ") ? System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("!== ") + 4)..script.IndexOf(") return;")]) : null;
-            foreach (var id in state.Keys.ToList()) if (only == null || only == id) state[id] = image;
-            return "";
-        }
         bool IsOriginal() => state.Count == originalState.Count && originalState.All(kv => state[kv.Key] == kv.Value);
         bool DesktopContains(string token) => state.Values.Any(v => v.Contains(token, StringComparison.OrdinalIgnoreCase));
         WallpaperHost NewHost() => new(new LinuxWallpaperPlatform(Run, desktopName))
