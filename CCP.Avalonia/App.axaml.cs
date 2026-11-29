@@ -123,21 +123,31 @@ namespace ConditioningControlPanel.Avalonia
         /// <summary>The v2 observer (WPF App.Awareness, App.xaml.cs:3093). Null without one.</summary>
         internal static ConditioningControlPanel.Services.Awareness.AwarenessObserver? AwarenessObserverHost { get; private set; }
 
-        /// <summary>WPF App.xaml.cs:3062-3099: one memory and one scorer shared by the observer and its arbiter.
-        /// This head has no speaker or line source yet (WPF :3091-3094), so the arbiter stays silent, nothing
-        /// leaves the machine and the legacy mouth is not muted (WPF AwarenessRouting.Attach is not called).</summary>
+        /// <summary>WPF App.xaml.cs:2447-2452 and AwarenessObserver.cs:176 default to SmtcMediaWatcher.
+        /// Linux uses MprisMediaWatcher when not sandboxed; Windows has no SMTC backend on this branch.</summary>
+        internal static ConditioningControlPanel.Services.Awareness.IMediaWatcher? CreateAwarenessMediaWatcher() =>
+            CreateAwarenessMediaWatcher(OperatingSystem.IsLinux(), Platform.SandboxMarker.Active);
+
+        internal static ConditioningControlPanel.Services.Awareness.IMediaWatcher? CreateAwarenessMediaWatcher(
+            bool isLinux, bool sandboxed) =>
+            isLinux && !sandboxed ? new Platform.MprisMediaWatcher() : null;
+
+        /// <summary>WPF App.xaml.cs:2447-2452 and AwarenessObserver.cs:176: one memory and one scorer shared by the
+        /// observer and its arbiter. This head has no speaker or line source yet, so the arbiter stays silent,
+        /// nothing leaves the machine and the legacy mouth is not muted (WPF AwarenessV2Routing.Attach is not called).</summary>
         internal static ConditioningControlPanel.Services.Awareness.AwarenessObserver CreateAwarenessObserver(
             ConditioningControlPanel.Services.Awareness.ActivityLedger ledger,
             ConditioningControlPanel.Services.Awareness.IForegroundProbe foreground,
             ConditioningControlPanel.Services.Awareness.IInputProbe input,
-            ConditioningControlPanel.Services.Awareness.IMicrophoneProbe microphone)
+            ConditioningControlPanel.Services.Awareness.IMicrophoneProbe microphone,
+            ConditioningControlPanel.Services.Awareness.IMediaWatcher? media = null)
         {
             var memory = new ConditioningControlPanel.Services.Awareness.StubCompanionMemory();
             var scorer = new ConditioningControlPanel.Services.Awareness.WorthinessScorer();
             var arbiter = new ConditioningControlPanel.Services.Awareness.ReactionArbiter(scorer: scorer, memory: memory);
-            ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF :3103, the wipe forgets it
+            ConditioningControlPanel.Services.Awareness.AwarenessLive.Memory = memory;   // WPF App.xaml.cs:2457, the wipe forgets it
             return new ConditioningControlPanel.Services.Awareness.AwarenessObserver(ledger, scorer, arbiter, memory, null,
-                foreground, input, microphone, null, new AwarenessAppStateProbe(), null);
+                foreground, input, microphone, media, new AwarenessAppStateProbe(), null);
         }
 
         /// <summary>WPF AppStateProbe (AwarenessProbes.cs:452) without the achievement ring and blocking surfaces.</summary>
@@ -1126,7 +1136,8 @@ namespace ConditioningControlPanel.Avalonia
                 InstallPrivacyLedger(awarenessLedger, CreateAwarenessObserver(awarenessLedger,
                     OperatingSystem.IsWindows() ? new Platform.Win32AwarenessForegroundProbe() : new Platform.X11ForegroundProbe(),
                     OperatingSystem.IsWindows() ? new Platform.Win32AwarenessInputProbe() : new Platform.X11AwarenessInputProbe(),
-                    OperatingSystem.IsWindows() ? new Platform.Win32AwarenessMicrophoneProbe() : new Platform.AwarenessMicrophoneProbe()));
+                    OperatingSystem.IsWindows() ? new Platform.Win32AwarenessMicrophoneProbe() : new Platform.AwarenessMicrophoneProbe(),
+                    CreateAwarenessMediaWatcher()));
 
                 // WPF App.xaml.cs:2582-2624: scaffold and the Flash decoupling migration run before the heal
                 // below (2630), so the migration reads the profile's saved FlashClickable, not the journal's.
