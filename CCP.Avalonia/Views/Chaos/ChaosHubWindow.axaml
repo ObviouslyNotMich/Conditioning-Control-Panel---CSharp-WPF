@@ -58,6 +58,16 @@
         SizeToContent="Manual" Width="990" Height="930"
         MinWidth="760" MinHeight="600">
 
+    <Window.Styles>
+        <!-- The chaos hover-card chrome (WPF ChaosTips.cs:49-56), matching ChaosOverlayWindow.axaml. -->
+        <Style Selector="ToolTip">
+            <Setter Property="Background" Value="#F2151226"/>
+            <Setter Property="BorderBrush" Value="#55FF69B4"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Padding" Value="10,8"/>
+        </Style>
+    </Window.Styles>
+
     <Window.Resources>
         <SolidColorBrush x:Key="Pink" Color="#FFE84393"/>
         <SolidColorBrush x:Key="Purple" Color="#FF8B5CF6"/>

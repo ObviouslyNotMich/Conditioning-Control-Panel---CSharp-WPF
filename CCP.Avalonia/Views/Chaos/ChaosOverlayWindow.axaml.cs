@@ -1631,6 +1631,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Chaos
                         Foreground = new SolidColorBrush(Color.FromRgb(0xFF, 0xD7, 0x00)),
                     });
                 ToolTip.SetTip(target, sp);
+                ToolTip.SetShowDelay(target, 250);
             }
         }
 
