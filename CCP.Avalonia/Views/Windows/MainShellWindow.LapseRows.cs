@@ -48,7 +48,10 @@ public partial class MainShellWindow
         try
         {
             if (CoreSettings.Service == null) return;
-            if (PostLapseRow(CoreSettings.Current)) CoreSettings.Save();
+            var s = CoreSettings.Current;
+            var dirty = PostLapseRow(s);
+            dirty |= MaybePostPassEndsRow(s);
+            if (dirty) CoreSettings.Save();
         }
         catch (Exception ex) { Log.Warning(ex, "[Inbox] lapse row failed"); }
     }
@@ -112,6 +115,33 @@ public partial class MainShellWindow
             Key = "conv:" + rowKey, Glyph = global::ConditioningControlPanel.Avalonia.Controls.IconMap.LapseKey, Title = title, Summary = body,
             // OpenPlanFromInbox goes through ExternalOpener, which arms the checkout watch (the return re-reads the tier).
             Open = () => Dialogs.InboxNoticeCard.Present(this, title, body, primary, () => OpenPlanFromInbox(tier, rowKey), secondary),
+        });
+        return true;
+    }
+
+    /// <summary>WPF MainWindow.Inbox.cs:184-207: a prepaid pass never renews, so its holder gets one row a day
+    /// for its last three days once the server has answered this run. True when a stamp changed.</summary>
+    internal bool MaybePostPassEndsRow(AppSettings settings)
+    {
+        // Never from memory alone: the server must have answered this run.
+        if (!EntitlementRefresh.ServerAnsweredThisRun) return false;
+        var days = ProfileExtras.PassEndingDays(settings.PassEndsUtc, settings.ServerPaidUntil, StartupLadder.Time.GetUtcNow().UtcDateTime);
+        if (days == 0) return false;
+        const string rowKey = ConversionRules.KeyPassEnds;
+        var today = ConversionRules.DayStamp(StartupLadder.Time.GetLocalNow().DateTime);
+        if (!ConversionRules.Owed(settings.InboxStamps, rowKey, today)) return false;
+        ConversionRules.Stamp(settings.InboxStamps, rowKey, today);
+
+        var title = days <= 1 ? Loc.Get("pass_ends_one") : Loc.GetF("pass_ends_days", days);
+        var body = Loc.Get("pass_ends_body");
+        StartupLadder.PresentOrInbox(new InboxItem
+        {
+            Key = "conv:" + rowKey,
+            Glyph = global::ConditioningControlPanel.Avalonia.Controls.IconMap.PassEndsKey,
+            Title = title,
+            Summary = body,
+            Open = () => Dialogs.InboxNoticeCard.Present(this, title, body, Loc.Get("pass_ends_action"),
+                () => ExternalOpener.Open("https://app.cclabs.app/crypto")),
         });
         return true;
     }

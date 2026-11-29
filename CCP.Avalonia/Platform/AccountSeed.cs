@@ -360,11 +360,13 @@ internal static class AccountSeed
     {
         try
         {
-            await FocusRefresh.OnAppFocusedAsync(CoreSettings.Current, UtcNow(), async id =>
+            var s = CoreSettings.Current;
+            var token = s.AuthToken;
+            await FocusRefresh.OnAppFocusedAsync(s, UtcNow(), async id =>
             {
                 var node = await (v2 ?? NewV2()).GetUserProfileNodeAsync(id);
-                // A late answer for an account that signed out or switched while it ran lands nowhere.
-                if (node == null || CoreSettings.Current.UnifiedId != id) return;
+                // A late answer for an account that signed out, rotated tokens, went offline or switched while it ran lands nowhere.
+                if (node == null || !ReadingMatchesAccount(s, id, token)) return;
                 ApplyTierReading(EntitlementTierRule.ParseTier(node["effective_tier"]), "focus");
                 ApplyPatreonReading(PatreonActiveRule.Parse(node), "focus");
                 ApplyProfileExtras(ConditioningControlPanel.Services.Startup.Conversion.ProfileExtras.Parse(node));
@@ -438,11 +440,18 @@ internal static class AccountSeed
         return CoreAccount.HasPremiumAccess && !ProviderSubscription.IsInviteWeekOnly(Patreon, SubscribeStar, CoreSettings.Current) ? 1 : 0;
     }
 
+    /// <summary>True when <paramref name="s"/> is still the live settings for the same online account and auth token
+    /// captured before an async server read (heartbeat, profile load, focus or entitlement refresh).</summary>
+    internal static bool ReadingMatchesAccount(AppSettings s, string? id, string? token)
+        => ReferenceEquals(s, CoreSettings.Current)
+           && !s.OfflineMode
+           && !string.IsNullOrEmpty(id) && s.UnifiedId == id
+           && !string.IsNullOrEmpty(token) && s.AuthToken == token;
+
     // A queued heartbeat can arrive after logout or a new sign-in, even for the same id.
     internal static void ApplyHeartbeatTier(string id, string? token, string body)
     {
-        var s = CoreSettings.Current;
-        if (s.OfflineMode || s.UnifiedId != id || string.IsNullOrEmpty(token) || s.AuthToken != token) return;
+        if (!ReadingMatchesAccount(CoreSettings.Current, id, token)) return;
         ApplyTierReading(EntitlementTierRule.ParseHeartbeatTier(body), "heartbeat");
     }
 
@@ -513,6 +522,7 @@ internal static class AccountSeed
     {
         var s = CoreSettings.Current;
         var id = s.UnifiedId;
+        var token = s.AuthToken;
         var syncAtRead = Sync;
         var session = syncAtRead?.SessionVersion;
         if (s.OfflineMode || string.IsNullOrEmpty(id)) return false;
@@ -524,18 +534,22 @@ internal static class AccountSeed
             Log.Warning("Profile load: server profile could not be read for {Id}", id);
             return false;
         }
-        // The request may finish after logout or an account/settings switch (or a streak profile clear).
+        // The request may finish after logout, token rotation or an account/settings switch (or a streak profile clear).
         if (!ReferenceEquals(s, CoreSettings.Current) || s.UnifiedId != id || s.OfflineMode
+            || (!string.IsNullOrEmpty(token) && s.AuthToken != token)
             || streakGeneration != LoginStreakHead.ProfileGeneration
             || !ReferenceEquals(Sync, syncAtRead) || syncAtRead?.SessionVersion != session) return false;
         // WPF ProfileSyncService: the profile read seeds ownership before the garage opens (#3854).
         PrizeOwnership.Feed.Apply(id, user.UnifiedId, user.Prizes, "V2 profile");
         LoginStreakHead.ProfileLoaded(id, user.Stats);
         ProfileAdopt.ApplyCurveEpoch(s, user.CurveEpoch);
-        ApplyTierReading(EntitlementTierRule.ParseTier(user.EffectiveTierRaw), "profile");
-        // WPF ProfileSyncService read-before-write: the Patreon confirmation keeps a Discord sign-in's grace alive.
-        ApplyPatreonReading(new PatreonActiveReading(user.PatreonIsActive,
-            ConditioningControlPanel.Services.Invites.InviteRules.ParseUtc(user.PatreonConfirmedAtRaw), user.PatreonTier), "profile");
+        if (ReadingMatchesAccount(s, id, token))
+        {
+            ApplyTierReading(EntitlementTierRule.ParseTier(user.EffectiveTierRaw), "profile");
+            // WPF ProfileSyncService read-before-write: the Patreon confirmation keeps a Discord sign-in's grace alive.
+            ApplyPatreonReading(new PatreonActiveReading(user.PatreonIsActive,
+                ConditioningControlPanel.Services.Invites.InviteRules.ParseUtc(user.PatreonConfirmedAtRaw), user.PatreonTier), "profile");
+        }
         var (preLevel, preLevelXp) = (s.PlayerLevel, s.PlayerXP);
         if (!ConditioningControlPanel.Services.Descent.DescentMigrationChoices.IsValid(s.PendingDescentMigrationChoice))
             ProfileAdopt.AdoptReadBeforeWrite(s, user, adoptConditioningMinutes: true);

@@ -65,22 +65,25 @@ internal static class EntitlementRefresh
     {
         var s = CoreSettings.Current;
         var id = s.UnifiedId;
-        if (s.OfflineMode || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(s.AuthToken)
+        var token = s.AuthToken;
+        if (s.OfflineMode || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(token)
             || Interlocked.Exchange(ref _inFlight, 1) != 0) return false;
         try
         {
             var user = await AccountSeed.NewV2().GetUserProfileAsync(id);
             if (user == null) return false;
-            return await Dispatcher.UIThread.InvokeAsync(() => Apply(s, id, user));
+            return await Dispatcher.UIThread.InvokeAsync(() => Apply(s, id, token, user));
         }
         catch (Exception ex) { Log.Debug(ex, "Entitlement refresh failed"); return false; }
         finally { Interlocked.Exchange(ref _inFlight, 0); }
     }
 
     internal static bool Apply(AppSettings s, string id, V2AuthService.V2User user, string source = "refresh")
+        => Apply(s, id, s.AuthToken, user, source);
+
+    internal static bool Apply(AppSettings s, string id, string? token, V2AuthService.V2User user, string source = "refresh")
     {
-        if (!ReferenceEquals(s, CoreSettings.Current) || s.OfflineMode || s.UnifiedId != id
-            || string.IsNullOrEmpty(s.AuthToken)) return false;
+        if (!AccountSeed.ReadingMatchesAccount(s, id, token)) return false;
         var before = EffectiveTier;
         // WPF EntitlementTierSync.Offer -> ApplyOnUi: the one grace-aware tier path (a rise unlocks, a tier
         // renews the grace, the same lower reading 90 s later closes it), never a rise-only write.
