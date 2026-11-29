@@ -1,0 +1,7 @@
+# App.axaml.cs Source-Scan Test Constraints
+
+- On 2026-11-29 (caught by verifier `cb29f01c63d2cb123eb228ced3d21ceb` reviewing `agy/s12-billboard-live-card` at `06f390800e`), two tests in `CCP.Avalonia.Tests` assert exact adjacent-line patterns in `CCP.Avalonia/App.axaml.cs`:
+  1. `GameWindowTests.AppStartupSeedsTheStakeHooks` (`Tests/CCP.Avalonia.Tests/GameWindowStakeTests.cs:53`) matches `Platform\.FriendsHead\.SeedInvites\([^;]*;\s*Platform\.StakeHead\.Seed\(\);`. Never insert statements between `SeedInvites(...)` and `StakeHead.Seed()`; add new service initialization after `StakeHead.Seed()`.
+  2. `KnockCardTests.AppStartsTheLandingWithTheFriendsServiceAndStopsItOnExit` (`Tests/CCP.Avalonia.Tests/KnockCardTests.cs:605`) matches `Platform\.FriendsLanding\.Stop\(\)[^\n]*\n[^\n]*FriendsHead\.Service as IDisposable`. Never insert lines between `FriendsLanding.Stop()` and `(FriendsHead.Service as IDisposable)?.Dispose()`; dispose dependent services immediately before `FriendsLanding.Stop()`.
+- Always run the `App.axaml.cs` source-scan filter when modifying `CCP.Avalonia/App.axaml.cs`:
+  `--filter "FullyQualifiedName~AppStartupSeedsTheStakeHooks|FullyQualifiedName~AppStartsTheLandingWithTheFriendsServiceAndStopsItOnExit|FullyQualifiedName~AppStartupStartsTheLandingOnTheFriendsPollAndStopsItOnExit|FullyQualifiedName~OnDesktopExit_SavesAndArmsTheBackstopBeforeTheTeardownThatCanHang|FullyQualifiedName~ShellInitializerScanTests"`
