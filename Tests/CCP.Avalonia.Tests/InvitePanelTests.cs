@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -162,7 +163,7 @@ public sealed class InvitePanelTests
             await panel.Redeeming!;
             Assert.True(s.HasInviteGrant);
             Assert.True(InvitePanel.ExpiryArmed); // the end of the week will repaint the gates
-            Assert.Equal(Loc.GetF("invites_redeem_ok", s.InviteGrantUntil!.Value.ToLocalTime().ToString("d MMM, HH:mm")),
+            Assert.Equal(Loc.GetF("invites_redeem_ok", Loc.Date(s.InviteGrantUntil!.Value.ToLocalTime(), "d MMM, HH:mm")),
                 Tagged<TextBlock>(panel, "invite-result")!.Text);
         }
         finally { s.InviteGrantUntil = until; InvitePanel.CancelExpiry(); }
@@ -370,5 +371,103 @@ public sealed class InvitePanelTests
         for (var i = 0; i < px.Length; i += 4)
             if (Math.Abs(px[i] - px[i + 1]) > 8 || Math.Abs(px[i + 1] - px[i + 2]) > 8) n++;
         return n;
+    }
+
+    [Fact]
+    public Task ResetAndPassDatesFollowAppLanguageNotOsCulture() => AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        EnsurePlatform();
+        var prevCulture = CultureInfo.CurrentCulture;
+        var prevLanguage = LocalizationManager.Instance.CurrentLanguage;
+        var s = CoreSettings.Current;
+        var prevUntil = s.InviteGrantUntil;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("it-IT");
+
+            var resetsUtc = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Local).ToUniversalTime();
+            var mineJson = $$"""
+                {"ok":true,"converted_total":0,"resets_at":"{{resetsUtc:O}}",
+                 "codes":[{"code":"BAMBI-AAAA","state":"open"}]}
+                """;
+
+            LocalizationManager.Instance.SetLanguage("en");
+            var enInviter = Panel(new Wire(mineJson, "{}"));
+            await enInviter.RefreshAsync(force: true);
+            var enTexts = All<TextBlock>(enInviter).Select(t => t.Text).ToList();
+            Assert.Contains("Resets 1 Dec", enTexts);
+            Assert.DoesNotContain("Resets 1 dic", enTexts);
+
+            LocalizationManager.Instance.SetLanguage("de");
+            var deInviter = Panel(new Wire(mineJson, "{}"));
+            await deInviter.RefreshAsync(force: true);
+            var deTexts = All<TextBlock>(deInviter).Select(t => t.Text).ToList();
+            Assert.Contains("Neu am 1 Dez.", deTexts);
+            Assert.DoesNotContain("Neu am 1 dic", deTexts);
+
+            var grantUtc = DateTime.UtcNow.AddDays(5);
+            var redeemJson = $$"""{"ok":true,"grant_until":"{{grantUtc:O}}"}""";
+            var notSub = """{"ok":false,"reason":"not_subscribed"}""";
+
+            LocalizationManager.Instance.SetLanguage("en");
+            s.InviteGrantUntil = null;
+            var enRedeem = Panel(new Wire(notSub, redeemJson));
+            await enRedeem.RefreshAsync(force: true);
+            Tagged<TextBox>(enRedeem, "invite-code")!.Text = "BAMBI-CCCC";
+            Tagged<Button>(enRedeem, "invite-redeem")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await enRedeem.Redeeming!;
+            var grantLocal = s.InviteGrantUntil!.Value.ToLocalTime();
+            var expectedEn = Loc.GetF("invites_redeem_ok", grantLocal.ToString("d MMM, HH:mm", CultureInfo.GetCultureInfo("en")));
+            var wrongItEn = Loc.GetF("invites_redeem_ok", grantLocal.ToString("d MMM, HH:mm", CultureInfo.GetCultureInfo("it-IT")));
+            Assert.NotEqual(wrongItEn, expectedEn);
+            Assert.Equal(expectedEn, Tagged<TextBlock>(enRedeem, "invite-result")!.Text);
+
+            LocalizationManager.Instance.SetLanguage("de");
+            s.InviteGrantUntil = null;
+            var deRedeem = Panel(new Wire(notSub, redeemJson));
+            await deRedeem.RefreshAsync(force: true);
+            Tagged<TextBox>(deRedeem, "invite-code")!.Text = "BAMBI-CCCC";
+            Tagged<Button>(deRedeem, "invite-redeem")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await deRedeem.Redeeming!;
+            grantLocal = s.InviteGrantUntil!.Value.ToLocalTime();
+            var expectedDe = Loc.GetF("invites_redeem_ok", grantLocal.ToString("d MMM, HH:mm", CultureInfo.GetCultureInfo("de")));
+            var wrongItDe = Loc.GetF("invites_redeem_ok", grantLocal.ToString("d MMM, HH:mm", CultureInfo.GetCultureInfo("it-IT")));
+            Assert.NotEqual(wrongItDe, expectedDe);
+            Assert.Equal(expectedDe, Tagged<TextBlock>(deRedeem, "invite-result")!.Text);
+        }
+        finally
+        {
+            s.InviteGrantUntil = prevUntil;
+            InvitePanel.CancelExpiry();
+            LocalizationManager.Instance.SetLanguage(prevLanguage);
+            CultureInfo.CurrentCulture = prevCulture;
+        }
+    });
+
+    [Fact]
+    public void EveryAppLanguageMapsToACultureAndLocDateFormatsInIt()
+    {
+        var prevCulture = CultureInfo.CurrentCulture;
+        var prevLanguage = LocalizationManager.Instance.CurrentLanguage;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("it-IT");
+            foreach (var (code, _, _) in LocalizationManager.AvailableLanguages)
+                Assert.Equal(code, Loc.CultureFor(code).Name);
+            Assert.Equal(CultureInfo.GetCultureInfo("pt-BR"), Loc.CultureFor("pt-BR"));
+            Assert.Equal(CultureInfo.GetCultureInfo("zh-CN"), Loc.CultureFor("zh-CN"));
+            Assert.Equal(CultureInfo.GetCultureInfo("en"), Loc.CultureFor(null));
+
+            var when = new DateTime(2026, 12, 1, 9, 0, 0);
+            LocalizationManager.Instance.SetLanguage("en");
+            Assert.Equal("1 Dec", Loc.Date(when, "d MMM"));
+            LocalizationManager.Instance.SetLanguage("de");
+            Assert.Equal("1 Dez.", Loc.Date(when, "d MMM"));
+        }
+        finally
+        {
+            LocalizationManager.Instance.SetLanguage(prevLanguage);
+            CultureInfo.CurrentCulture = prevCulture;
+        }
     }
 }
