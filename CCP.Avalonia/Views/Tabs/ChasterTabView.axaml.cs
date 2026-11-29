@@ -44,6 +44,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
         private bool _attached;
         private string _clockShape = "";
         private readonly List<TextBlock> _clockNumbers = new();
+        private (TextBlock Block, int Value)? _clockLead;
         private bool _loading;
 
         public ChasterTabView()
@@ -68,6 +69,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             KeysInit();
             TrailerInit();
             NudgeInit();
+            FxInit();
             Refresh();
             LadderRenderSample();
         }
@@ -80,9 +82,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             TrailerWeb.Start();
             LadderOnShown();
             RefreshHeroSheen();
-            // WPF FxOnShown (Fx.cs:159-160): the word lands, then idles.
+            GlowDigits();
+            // WPF FxOnShown (Fx.cs:159-161): the word lands, then idles, and the lead digit counts up.
             HeroTitle.PlayEntry();
             HeroTitle.Start();
+            StartClockCountUp();
             _ = LoadLocksAsync();
             _ = ChasterHead.Service?.RefreshLockAsync();
         }
@@ -165,12 +169,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (!linked) LockRow.IsVisible = false;
             RepaintForLock();
             ConsentCard.IsVisible = false;
-            if (!linked) return;
+            if (!linked) { SyncHoverStates(); return; }
             var on = CoreSettings.Current.ChasterTabEnabled;
             _loading = true;
             try { ChkTab.IsChecked = on; }
             finally { _loading = false; }
             PaintSwitch(on);
+            SyncHoverStates();
         }
 
         // ---- the switch, and the one consent (WPF :910-958) ----
@@ -308,16 +313,18 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             NudgeKeys(key == "chaster_setup_nothing");
         }
 
-        /// <summary>WPF PaintHeroClock (:301), without the count-up on show: d h m s off the last snapshot.</summary>
+        /// <summary>WPF PaintHeroClock (:331): d h m s off the last snapshot, tracking the lead digit for count-up on show.</summary>
         internal void PaintHeroClock()
         {
             var chaster = ChasterHead.Service;
             var snapshot = chaster?.IsLinked == true ? chaster.Lock : null;
             if (LiveLockClock.Remaining(snapshot, chaster?.BalanceSeconds ?? 0, DateTime.UtcNow) is not { } remaining)
             {
+                StopClockCountUp(snap: false);
                 HeroClock.Children.Clear();
                 _clockNumbers.Clear();
                 _clockShape = "";
+                _clockLead = null;
                 HeroClockRow.IsVisible = false;
                 return;
             }
@@ -325,9 +332,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             if (remaining <= TimeSpan.Zero)
             {
                 if (_clockShape == "ready") return;
+                StopClockCountUp(snap: false);
                 HeroClock.Children.Clear();
                 _clockNumbers.Clear();
                 _clockShape = "ready";
+                _clockLead = null;
                 HeroClock.Children.Add(new TextBlock
                 {
                     Text = Loc.Get("chaster_clock_ready"), FontFamily = Display, FontSize = 44, FontWeight = FontWeight.Bold,
@@ -339,9 +348,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             var shape = string.Concat(parts.Select(p => p.Unit));
             if (shape != _clockShape)
             {
+                StopClockCountUp(snap: false);
                 HeroClock.Children.Clear();
                 _clockNumbers.Clear();
                 _clockShape = shape;
+                _clockLead = null;
                 foreach (var part in parts)
                 {
                     var number = new TextBlock
@@ -356,11 +367,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
                         Foreground = Brush("TextMutedBrush"), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(3, 0, 14, 11),
                     });
                     _clockNumbers.Add(number);
+                    if (_clockLead == null && int.TryParse(part.Value, out var lead)) _clockLead = (number, lead);
                 }
                 return;
             }
             for (var i = 0; i < parts.Count && i < _clockNumbers.Count; i++)
+            {
+                if (i == 0 && IsClockLeadHeld()) continue;
                 if (_clockNumbers[i].Text != parts[i].Value) _clockNumbers[i].Text = parts[i].Value;
+                if (i == 0 && int.TryParse(parts[i].Value, out var lead)) _clockLead = (_clockNumbers[i], lead);
+            }
         }
 
         private IBrush? Brush(string key) =>
@@ -455,6 +471,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Tabs
             _linking = linking;
             BtnLink.IsVisible = !linking;
             LinkingRow.IsVisible = linking;
+            SyncHoverStates();
             RefreshLinkComet();
         }
 
