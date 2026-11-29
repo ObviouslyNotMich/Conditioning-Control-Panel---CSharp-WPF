@@ -313,4 +313,107 @@ public sealed class WallpaperHostTests
         }
         finally { WallpaperHead.Service = previous; CoreSettings.Current.WallpaperOriginalPath = original; }
     }
+
+    [Theory]
+    [InlineData("GNOME")]
+    [InlineData("KDE")]
+    public Task RemoteTakeoverRestoresCoversDeletedOriginalAndPurgesOnScrolllerOff(string desktopName) => CCP.Avalonia.Testing.AvaloniaTestDispatcher.RunAsync(async () =>
+    {
+        AmbientBeatLoopsTests.Setup();
+        var root = Directory.CreateTempSubdirectory("wallpaper-remote-takeover-").FullName;
+        var (light, dark) = (Path.Combine(root, "own-light.jpg"), Path.Combine(root, "own-dark.jpg"));
+        var localEmpty = Directory.CreateDirectory(Path.Combine(root, "empty")).FullName;
+        var tempDir = Directory.CreateDirectory(Path.Combine(root, "temp")).FullName;
+        var neutralDir = Directory.CreateDirectory(Path.Combine(root, "neutral")).FullName;
+        var cachedImg = Path.Combine(root, "remote.jpg");
+        File.WriteAllText(light, "fixture"); File.WriteAllText(dark, "fixture");
+        File.WriteAllBytes(cachedImg, new byte[] { 0xFF, 0xD8, 0xFF, 0xD9 });
+
+        var s = CoreSettings.Current;
+        var saved = (s.WallpaperSourceFolder, s.WallpaperOriginalPath, s.WallpaperEnabled, s.WallpaperPulseSeconds, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented);
+        var (previous, savedTempDirs, savedWebRoots) = (WallpaperHead.Service, ScrolllerHead.TempDirs, LegacyWebViewCaches.RootsProvider);
+        MainShellWindow? shell = null;
+        var state = new Dictionary<string, string>();
+        void ResetDesktop()
+        {
+            state.Clear();
+            if (desktopName == "GNOME") { state["picture-uri"] = "'" + new Uri(light).AbsoluteUri + "'"; state["picture-uri-dark"] = "'" + new Uri(dark).AbsoluteUri + "'"; state["picture-options"] = "'scaled'"; }
+            else { state["1"] = new Uri(light).AbsoluteUri; state["2"] = new Uri(dark).AbsoluteUri; }
+        }
+        ResetDesktop();
+        var originalState = new Dictionary<string, string>(state);
+        string? Run(string exe, string[] args)
+        {
+            if (desktopName == "GNOME") { if (args[0] == "get") return state[args[2]]; state[args[2]] = args[3]; return ""; }
+            var script = args[3];
+            if (script.StartsWith("print(JSON")) return System.Text.Json.JsonSerializer.Serialize(state.Select(kv => new[] { kv.Key, kv.Value }).ToArray());
+            var image = System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("writeConfig('Image', ") + 21)..script.LastIndexOf("); });")])!;
+            var only = script.Contains("String(d.id) !== ") ? System.Text.Json.JsonSerializer.Deserialize<string>(script[(script.IndexOf("!== ") + 4)..script.IndexOf(") return;")]) : null;
+            foreach (var id in state.Keys.ToList()) if (only == null || only == id) state[id] = image;
+            return "";
+        }
+        bool IsOriginal() => state.Count == originalState.Count && originalState.All(kv => state[kv.Key] == kv.Value);
+        bool DesktopContains(string token) => state.Values.Any(v => v.Contains(token, StringComparison.OrdinalIgnoreCase));
+        WallpaperHost NewHost() => new(new LinuxWallpaperPlatform(Run, desktopName))
+        {
+            TempDirectory = () => tempDir,
+            NeutralFallbackDir = () => neutralDir,
+            FetchRemote = _ => Task.FromResult((new List<ConditioningControlPanel.Services.Fyp.FypAssetManifest.Entry>
+                { new() { Id = "scrolller/test/wp1", Url = "https://cdn.scrolller.com/remote.jpg", Type = "image", Origin = "online" } }, (string?)null)),
+            DownloadRemote = (_, _, _) => Task.FromResult<string?>(cachedImg),
+        };
+        try
+        {
+            (s.WallpaperSourceFolder, s.WallpaperOriginalPath, s.WallpaperPulseSeconds, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented) = (localEmpty, "", 45, "online", true, false);
+            ScrolllerHead.TempDirs = () => [tempDir];
+            LegacyWebViewCaches.RootsProvider = Array.Empty<string>;
+            var host = NewHost();
+            WallpaperHead.Service = host;
+            shell = new MainShellWindow { PulseTimer = (_, _) => { } };
+
+            // 1. Cold remote pool warms & activates; panic with Keep on restores exact original.
+            s.WallpaperEnabled = true;
+            await shell.TriggerWallpaperChangeAsync(); await host.RemoteFillTask; await host.WhenIdle;
+            Assert.True(host.IsActive && DesktopContains("ccp_temp_remote_"));
+            foreach (var surface in PanicSurfaces.All.Where(x => x.Id is "takeover" or "wallpaper")) surface.Stop(shell);
+            await host.WhenIdle;
+            Assert.True(IsOriginal() && !host.IsActive && s.WallpaperOriginalPath == "");
+
+            // 2. ScrolllerHead off-switch moves GNOME/KDE off remote wallpaper and deletes its temp copy.
+            await shell.TriggerWallpaperChangeAsync();
+            Assert.True(host.IsActive && DesktopContains("ccp_temp_remote_"));
+            ScrolllerHead.PurgeAll("policy off"); await host.WhenIdle;
+            Assert.True(IsOriginal() && !host.IsActive);
+            Assert.Empty(Directory.GetFiles(tempDir));
+
+            // 3. Deleted original while remote picture is up: panic covers desktop with wallpaper-neutral.bmp; exit cleans temps.
+            await shell.TriggerWallpaperChangeAsync(); await host.RemoteFillTask; await host.WhenIdle;
+            File.Delete(light);
+            foreach (var surface in PanicSurfaces.All.Where(x => x.Id is "takeover" or "wallpaper")) surface.Stop(shell);
+            await host.WhenIdle;
+            Assert.True(!host.IsActive && s.WallpaperOriginalPath == "" && !DesktopContains("ccp_temp_remote_") && DesktopContains("wallpaper-neutral.bmp"));
+            Assert.True(await host.ShutdownAsync());
+            Assert.Empty(Directory.GetFiles(tempDir));
+            Assert.True(File.Exists(Path.Combine(neutralDir, "wallpaper-neutral.bmp")));
+
+            // 4. Crash recovery: stale breadcrumb with deleted original while remote copy is on desktop applies neutral cover.
+            File.WriteAllText(light, "fixture"); ResetDesktop();
+            var crashed = NewHost();
+            await crashed.ShuffleAsync(); await crashed.RemoteFillTask; await crashed.WhenIdle;
+            var staleBreadcrumb = s.WallpaperOriginalPath;
+            File.Delete(light);
+            var recovered = NewHost();
+            s.WallpaperOriginalPath = staleBreadcrumb;
+            Assert.True(await recovered.RestoreStaleAsync());
+            Assert.True(s.WallpaperOriginalPath == "" && !DesktopContains("ccp_temp_remote_") && DesktopContains("wallpaper-neutral.bmp"));
+            Assert.True(await crashed.ShutdownAsync() && await recovered.ShutdownAsync());
+        }
+        finally
+        {
+            shell?.RequestExit();
+            (WallpaperHead.Service, ScrolllerHead.TempDirs, LegacyWebViewCaches.RootsProvider) = (previous, savedTempDirs, savedWebRoots);
+            (s.WallpaperSourceFolder, s.WallpaperOriginalPath, s.WallpaperEnabled, s.WallpaperPulseSeconds, s.MediaSource, s.RemoteMediaConsented, s.FypOnlineConsented) = saved;
+            try { Directory.Delete(root, true); } catch { }
+        }
+    });
 }
