@@ -13,8 +13,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
     /// (CurrentReplaced), and plays the reward cue only for a settled local credit
     /// (SparklePointRewards.Awarded, Core). WPF's QueueSkillTreeBalanceRefresh is not needed here:
     /// EnhancementsTabView already redraws itself on SkillPoints (EnhancementsTabView.axaml.cs:116).</summary>
-    public partial class MainShellWindow
+    public partial class MainShellWindow : ICounterSheetDoor
     {
+        private static MainShellWindow? _liveShell;
+        internal static MainShellWindow? SheetDoorShell => Current ?? _liveShell;
+
+        private ICounterSheetView? _counterSheet;
+        ICounterSheetView? ICounterSheetDoor.CounterSheet => _counterSheet;
+
+        private void MountCounterSheet()
+        {
+            if (_counterSheet != null || HeaderWallet is not { } wallet) return;
+            if (Named<Grid>("RootGrid") is not { } root) return;
+            if ((wallet.Parent as Control)?.Parent is not Border bar) return;
+            _counterSheet = CounterSheetHost.MountFactory?.Invoke(
+                this, root, bar, ConditioningControlPanel.Services.PrizeCounter.CounterSheetRules.FromWallet,
+                zIndex: 9990, insertAt: -1, walletChip: () => HeaderWallet, warm: true);
+        }
+
         private AppSettings? _sparkleWalletSettings;
         private bool _sparkleWalletActive;
 
@@ -24,9 +40,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         {
             if (HeaderWallet is not { } wallet) return;
             _sparkleWalletActive = true;
+            _liveShell = this;
+            MountCounterSheet();
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced += ReplaceSparkleWalletSettings;
             SparklePointRewards.Awarded += OnSparklePointAwarded;
             wallet.VisitRequested += VisitFromSparkleWallet;
+            wallet.CounterRequested += OpenCounterFromSparkleWallet;
             Closed += (_, _) => ShutdownSparkleWallet();
             Deactivated += (_, _) => HeaderWallet?.ClosePopup();
             ReplaceSparkleWalletSettings();
@@ -87,14 +106,24 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// billboard's Back Room door (sign-in first, else Play, where its door will live).</summary>
         private void VisitFromSparkleWallet(object? sender, EventArgs e) => OpenBillboardBackRoom();
 
+        /// <summary>WPF OpenCounterFromSparkleWallet: wallet pill opens the Prize Counter sheet or fallback window.</summary>
+        private void OpenCounterFromSparkleWallet(object? sender, EventArgs e) =>
+            Games.GameWindow.LaunchPrizeCounter(from: ConditioningControlPanel.Services.PrizeCounter.CounterSheetRules.FromWallet);
+
         private void ShutdownSparkleWallet()
         {
             _sparkleWalletActive = false;
+            if (ReferenceEquals(_liveShell, this)) _liveShell = null;
             if (CoreSettings.Service is { } svc) svc.CurrentReplaced -= ReplaceSparkleWalletSettings;
             SparklePointRewards.Awarded -= OnSparklePointAwarded;
             if (_sparkleWalletSettings != null) _sparkleWalletSettings.PropertyChanged -= OnSparkleWalletSettingChanged;
             _sparkleWalletSettings = null;
-            if (HeaderWallet is { } wallet) { wallet.VisitRequested -= VisitFromSparkleWallet; wallet.ClosePopup(); }
+            if (HeaderWallet is { } wallet)
+            {
+                wallet.VisitRequested -= VisitFromSparkleWallet;
+                wallet.CounterRequested -= OpenCounterFromSparkleWallet;
+                wallet.ClosePopup();
+            }
         }
     }
 }

@@ -23,8 +23,11 @@ using Serilog;
 
 namespace ConditioningControlPanel.Avalonia.Views.Windows
 {
-    public partial class LauncherWindow : Window
+    public partial class LauncherWindow : Window, Controls.ICounterSheetDoor
     {
+        private Controls.ICounterSheetView? _counterSheet;
+        Controls.ICounterSheetView? Controls.ICounterSheetDoor.CounterSheet => _counterSheet;
+
         private const double TileRadius = 16;
 
         /// <summary>Cards whose destination exists on this head: padlock probe + how to open it.</summary>
@@ -137,6 +140,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             HookPress(SpChip);
             HookLinks();
             PaintSoundButton();
+            MountCounterSheet();
+        }
+
+        private void MountCounterSheet()
+        {
+            _counterSheet = Controls.CounterSheetHost.MountFactory?.Invoke(
+                this, RootGrid, TitleBar,
+                ConditioningControlPanel.Services.PrizeCounter.CounterSheetRules.FromLauncher,
+                zIndex: 0, insertAt: RootGrid.Children.IndexOf(LockdownVeil),
+                walletChip: () => SpChip, warm: true);
         }
 
         /// <summary>WPF OnShown; its FX half is FxOnShown (LauncherWindow.Fx.cs).</summary>

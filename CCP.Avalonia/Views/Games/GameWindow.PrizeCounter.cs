@@ -24,6 +24,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
     internal sealed partial class GameWindow
     {
         internal const string PrizeCounterId = PrizeCounterRules.GameId;
+        internal const string SheetPage = "prizecounter/sheet.html";
 
         /// <summary>Test seams: the relay's transport (null = shared client) and server (null = sandbox: offline).</summary>
         internal static Func<HttpClient?> CounterHttp { get; set; } = () => null;
@@ -38,16 +39,127 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static Func<ShopPreviewBackend> CounterPreview { get; set; } = () => ShopPreviewBackend.Shared;
 #endif
 
-        private string _counterFrom = "wallet";
+        private string _counterFrom = CounterSheetRules.FromWallet;
         private string? _counterTab, _counterOpener, _closeReason;
         private PrizeCounterRelay? _counterRelay;
         private int _counterGeneration; private bool _counterSigningIn;
         private readonly List<Action<string>> _counterOnClosed = new();
 
+        // WPF PrizeCounterHostService.Sheet.cs: active wallet-door sheet session (at most one across windows).
+        private static ICounterSurface? _sheetSurface;
+        private static PrizeCounterRelay? _sheetRelay;
+        private static string _sheetFrom = CounterSheetRules.FromWallet;
+        private static string? _sheetTab, _sheetOpener;
+        private static int _sheetGeneration;
+        private static object? _sheetSignInToken;
+        private static bool _sheetDisposing;
+        internal static string? LastSheetCloseReason { get; private set; }
+        internal static bool IsCounterSheetOpen => _sheetSurface != null;
+        internal static bool IsCounterSheetForeground => _sheetSurface?.IsForeground == true;
+        internal static bool IsCounterSheetReady => _sheetSurface?.IsReady == true;
+        internal static CounterSheetRules.Surface OpenCounterSurface =>
+            _sheetSurface != null ? CounterSheetRules.Surface.DoorSheet
+            : OpenCounterWindow() != null ? CounterSheetRules.Surface.Window : CounterSheetRules.Surface.None;
+
+        private static string SheetUrl() => Server().Url(SheetPage);
+
+        internal static void PostKeptEscapeToCounterSheet()
+        {
+            try { _sheetSurface?.Post(new { type = "kept-escape" }); _sheetSurface?.FocusWeb(); }
+            catch (Exception ex) { Log.Debug("PrizeCounter: kept Escape post failed: {E}", ex.Message); }
+        }
+
+        /// <summary>WPF SheetDoorView: the door's sheet for a wallet door now, or null (fallback to counter window).</summary>
+        internal static Controls.ICounterSheetView? SheetDoorView(string from)
+        {
+            var launcher = Windows.LauncherWindow.Instance;
+            var panel = Windows.MainShellWindow.SheetDoorShell;
+            bool launcherUp = launcher is Controls.ICounterSheetDoor && launcher.IsVisible && launcher.WindowState != WindowState.Minimized;
+            bool panelUp = panel != null && panel.IsVisible && panel.WindowState != WindowState.Minimized && !panel.BuildingHiddenForBoot;
+            Window? door = CounterSheetRules.PickDoor(from, launcherUp, panelUp) switch
+            {
+                CounterSheetRules.Door.Launcher => launcher, CounterSheetRules.Door.Panel => panel, _ => null,
+            };
+            return (door as Controls.ICounterSheetDoor)?.CounterSheet;
+        }
+
+        private static bool SheetPressHandled()
+        {
+            if (CounterSheetRules.OnPress(OpenCounterSurface == CounterSheetRules.Surface.DoorSheet) != CounterSheetRules.Press.Close) return false;
+            Log.Information("PrizeCounter: wallet pressed again, sheet closing");
+            CloseSheetFor(PrizeCounterRules.CloseBack);
+            return true;
+        }
+
+        private static void LoadSheetPage(ICounterSurface surface, string? opener)
+        {
+            _sheetOpener = opener;
+            _sheetRelay = CreateCounterRelay(() => _sheetOpener);
+            var generation = ++_sheetGeneration;
+            surface.NavigatePage(SheetUrl(),
+                () => { if (generation == _sheetGeneration && ReferenceEquals(surface, _sheetSurface)) surface.Post(BuildCounterInit(_sheetFrom, _sheetTab, isSheet: true)); },
+                m => OnSheetPageMessage(m, generation, surface));
+            surface.FocusWeb();
+        }
+
+        private static bool TryLaunchSheet(Controls.ICounterSheetView? view, string from, string? tab)
+        {
+            if (view == null) return false;
+            Controls.SheetCounterSurface? surface = null;
+            try
+            {
+                surface = Controls.SheetCounterSurface.TryOpen(view, why => OnSheetWantsClose(surface, why));
+                if (surface == null) return false;
+                (_sheetSurface, _sheetFrom, _sheetTab) = (surface, from, tab);
+                if (view.DoorWindow is { IsActive: false } door)
+                    try { door.Activate(); } catch (Exception ex) { Log.Debug("PrizeCounter: door activate: {E}", ex.Message); }
+                LoadSheetPage(surface, FriendsHead.Identity()?.UnifiedId);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "PrizeCounter: sheet launch failed");
+                if (surface != null && !ReferenceEquals(surface, _sheetSurface))
+                    try { surface.Close(animate: false); } catch (Exception ex2) { Log.Debug("PrizeCounter: sheet close: {E}", ex2.Message); }
+                CloseSheetFor(PrizeCounterRules.CloseFailed);
+                return false;
+            }
+        }
+
+        private static void OnSheetWantsClose(ICounterSurface? surface, string why)
+        {
+            if (surface == null || !ReferenceEquals(surface, _sheetSurface)) return;
+            Log.Information("PrizeCounter: sheet closing ({Why})", why);
+            Dispatcher.UIThread.Post(() => { if (ReferenceEquals(surface, _sheetSurface)) CloseSheetFor(CounterSheetRules.SheetCloseReason(why)); });
+        }
+
+        internal static void CloseSheetFor(string reason)
+        {
+            if (_sheetDisposing) return;
+            _sheetDisposing = true;
+            try
+            {
+                ++_sheetGeneration;
+                var surface = _sheetSurface;
+                (_sheetSurface, _sheetRelay, _sheetOpener, _sheetTab, _sheetSignInToken) = (null, null, null, null, null);
+                if (surface == null) return;
+                LastSheetCloseReason = reason;
+                try { surface.Close(animate: reason == PrizeCounterRules.CloseBack || reason == PrizeCounterRules.CloseWear); }
+                catch (Exception ex) { Log.Debug("PrizeCounter: sheet close: {E}", ex.Message); }
+                Log.Information("PrizeCounter: sheet closed ({Reason})", reason);
+            }
+            finally { _sheetDisposing = false; }
+        }
+
         /// <summary>WPF Launch (:311): open the counter or bring it forward; a door naming another tab reloads it there.</summary>
         internal static GameWindow? LaunchPrizeCounter(string from = "wallet", string? tab = null, Action<string>? onClosed = null)
         {
             tab = PrizeCounterRules.CounterTab(tab);
+            var want = CounterSheetRules.GetsSheet(from, onClosed != null)
+                ? CounterSheetRules.Surface.DoorSheet : CounterSheetRules.Surface.Window;
+            if (want == CounterSheetRules.Surface.DoorSheet && SheetPressHandled()) return null;
+            if (CounterSheetRules.ClosesOpenFirst(OpenCounterSurface, want, sameView: false))
+                CloseSheetFor(PrizeCounterRules.CloseBack);
             var w = OpenCounterWindow();
             if (w != null)
             {
@@ -59,9 +171,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                 }
                 w.Activate(); return w;
             }
+            var resolvedFrom = string.IsNullOrWhiteSpace(from) ? CounterSheetRules.FromWallet : from;
+            if (want == CounterSheetRules.Surface.DoorSheet && TryLaunchSheet(SheetDoorView(resolvedFrom), resolvedFrom, tab))
+                return null;
             try
             {
-                w = new GameWindow(Games[PrizeCounterId]) { _counterFrom = string.IsNullOrWhiteSpace(from) ? "wallet" : from, _counterTab = tab };
+                w = new GameWindow(Games[PrizeCounterId]) { _counterFrom = resolvedFrom, _counterTab = tab };
                 if (onClosed != null) w._counterOnClosed.Add(onClosed);
                 w.Load(Server()); w.CenterDefaultFrame(onMain: true); w.Show(); return w;
             }
@@ -75,7 +190,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         }
 
         /// <summary>WPF App.OnExit (:6433) CloseFor(CloseAppExit).</summary>
-        internal static void CloseCounterForExit() => OpenCounterWindow()?.CloseFor(PrizeCounterRules.CloseAppExit);
+        internal static void CloseCounterForExit()
+        {
+            CloseSheetFor(PrizeCounterRules.CloseAppExit);
+            OpenCounterWindow()?.CloseFor(PrizeCounterRules.CloseAppExit);
+        }
+
         private static GameWindow? OpenCounterWindow() { lock (Open) return Open.Find(x => x.Spec.Id == PrizeCounterId); }
 
         /// <summary>WPF CloseFor (:412): the first reason named wins.</summary>
@@ -94,13 +214,11 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             };
         }
 
-        /// <summary>WPF :335 identity pin: a fresh relay for the opener and a new generation (a late reply reaches no new page).</summary>
-        private void StartCounter(string? opener)
+        private static PrizeCounterRelay CreateCounterRelay(Func<string?> opener)
         {
-            _counterOpener = opener; ++_counterGeneration;
             var baseUrl = CounterServerBase();
-            _counterRelay = new PrizeCounterRelay(CounterHttp(),
-                () => FriendsHead.Identity() is { } id && id.UnifiedId == _counterOpener ? id : null,
+            return new PrizeCounterRelay(CounterHttp(),
+                () => FriendsHead.Identity() is { } id && id.UnifiedId == opener() ? id : null,
                 () => baseUrl == null || CoreSettings.Current.OfflineMode,
                 (account, fromBuy, sp) => Dispatcher.UIThread.Post(() => V2PurchaseHead.AdoptSp(account, fromBuy, sp)),
                 PrizeOwnership.ApplySnapshot, baseUrl)
@@ -110,6 +228,13 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             };
         }
 
+        /// <summary>WPF :335 identity pin: a fresh relay for the opener and a new generation (a late reply reaches no new page).</summary>
+        private void StartCounter(string? opener)
+        {
+            _counterOpener = opener; ++_counterGeneration;
+            _counterRelay = CreateCounterRelay(() => _counterOpener);
+        }
+
         /// <summary>WPF Reload (:376): the page again in the same window, with a fresh init.</summary>
         private void ReloadCounter(string? opener)
         {
@@ -117,35 +242,57 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (PageUrl != null) Web.Navigate(PageUrl);
         }
 
-        /// <summary>WPF OnPageMessage (:441).</summary>
+        /// <summary>WPF OnPageMessage (:441) for the standalone counter window.</summary>
         private void HandleCounter(JObject o)
+        {
+            if ((string?)o["type"] == "ready")
+            {
+                IsReady = true;
+                Post(BuildCounterInit(_counterFrom, _counterTab, isSheet: false));
+                try { Web.Focus(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
+                return;
+            }
+            var generation = _counterGeneration;
+            HandleCounterMessage(o, _counterRelay, () => generation == _counterGeneration && !_closing,
+                Post, CloseFor, () => _ = SignInFromCounterPage());
+        }
+
+        private static void OnSheetPageMessage(JObject o, int generation, ICounterSurface surface)
+        {
+            if (generation != _sheetGeneration || !ReferenceEquals(surface, _sheetSurface)) return;
+            HandleCounterMessage(o, _sheetRelay, () => generation == _sheetGeneration && ReferenceEquals(surface, _sheetSurface),
+                msg => surface.Post(msg),
+                reason => Dispatcher.UIThread.Post(() => { if (generation == _sheetGeneration && ReferenceEquals(surface, _sheetSurface)) CloseSheetFor(reason); }),
+                () => { if (generation == _sheetGeneration && ReferenceEquals(surface, _sheetSurface)) _ = SignInFromSheetPage(generation, surface); });
+        }
+
+        private static void HandleCounterMessage(JObject o, PrizeCounterRelay? relay, Func<bool> alive,
+            Action<object> post, Action<string> close, Action signIn)
         {
             switch ((string?)o["type"])
             {
-                case "ready":
-                    IsReady = true;
-                    Post(CounterInit());
-                    try { Web.Focus(); } catch (Exception ex) { Log.Debug("PrizeCounter: focus: {E}", ex.Message); }
-                    break;
                 case "request":
-                    var relay = _counterRelay;
                     var reqId = (string?)o["reqId"];
                     if (relay == null || string.IsNullOrEmpty(reqId)) return;
-                    var (op, body, generation) = ((string?)o["op"], o["body"] as JObject, _counterGeneration);
+                    var (op, body) = ((string?)o["op"], o["body"] as JObject);
                     var idem = o["idem"]?.Type == JTokenType.String ? (string?)o["idem"] : null;
                     _ = Task.Run(async () =>
                     {
-                        var rainOn = RainV2Gate.On;
-                        var reply = PrizeCounterRules.RefusesBuy(op, body, rainOn) ? PrizeCounterRelay.Refusal("unavailable")
-                            : PrizeCounterRules.HideRain(await relay.RelayAsync(op, body, idem).ConfigureAwait(false), rainOn);
-                        Dispatcher.UIThread.Post(() => { if (generation == _counterGeneration && !_closing) Post(new { type = "reply", reqId, body = reply }); });
+                        try
+                        {
+                            var rainOn = RainV2Gate.On;
+                            var reply = PrizeCounterRules.RefusesBuy(op, body, rainOn) ? PrizeCounterRelay.Refusal("unavailable")
+                                : PrizeCounterRules.HideRain(await relay.RelayAsync(op, body, idem).ConfigureAwait(false), rainOn);
+                            Dispatcher.UIThread.Post(() => { if (alive()) post(new { type = "reply", reqId, body = reply }); });
+                        }
+                        catch (Exception ex) { Log.Warning(ex, "PrizeCounter: request relay failed"); }
                     });
                     break;
                 case "wallet":
-                    if (o["sp"] is JValue { Type: JTokenType.Integer } sp && _counterRelay?.HandleWalletFrame(sp.Value<int>()) != true)
+                    if (o["sp"] is JValue { Type: JTokenType.Integer } sp && relay?.HandleWalletFrame(sp.Value<int>()) != true)
                         Log.Debug("PrizeCounter: wallet frame {Sp} names no receipt, ignored", sp);
                     break;
-                case "close": CloseFor(PrizeCounterRules.PageCloseReason((string?)o["reason"])); break;
+                case "close": close(PrizeCounterRules.PageCloseReason((string?)o["reason"])); break;
                 case "wear":
                     var wearId = o["id"]?.Type == JTokenType.String ? (string?)o["id"] : null;
 #if DEBUG
@@ -154,21 +301,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     if (CounterPreviewOn())
                     {
                         var worn = !IsProfileWearId(wearId) || CounterPreview().WearProfile(wearId);
-                        Post(new { type = "worn", id = wearId, ok = worn });
+                        post(new { type = "worn", id = wearId, ok = worn });
                         break;
                     }
 #endif
-                    var wearGeneration = _counterGeneration;
                     Dispatcher.UIThread.Post(() =>
                     {
-                        if (_closing || wearGeneration != _counterGeneration || !IsProfileWearId(wearId)) return;
+                        if (!alive() || !IsProfileWearId(wearId)) return;
                         bool ok = false;
                         try { ok = CounterWearProfile(wearId!); }
                         catch (Exception ex) { Log.Warning(ex, "PrizeCounter: profile wear failed"); }
-                        Post(new { type = "worn", id = wearId, ok });
+                        post(new { type = "worn", id = wearId, ok });
                     });
                     break;
-                case "signin": Dispatcher.UIThread.Post(() => _ = SignInFromCounterPage()); break;   // never inside the page's message callback
+                case "signin": Dispatcher.UIThread.Post(signIn); break;   // never inside the page's message callback
                 default:
                     Log.Debug("PrizeCounter: page message '{Type}' {Msg}", (string?)o["type"], (string?)o["msg"]);
                     break;
@@ -190,13 +336,39 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             if (!_closing && PrizeCounterRules.SignedInSince(_counterOpener, now)) ReloadCounter(now);
         }
 
+        private static async Task SignInFromSheetPage(int generation, ICounterSurface surface)
+        {
+            if (_sheetSignInToken != null || !ReferenceEquals(surface, _sheetSurface) || generation != _sheetGeneration) return;
+            if (!PrizeCounterRules.SignedInSince(_sheetOpener, FriendsHead.Identity()?.UnifiedId))
+            {
+                var token = new object();
+                _sheetSignInToken = token;
+                try
+                {
+                    if ((surface.Window as Window ?? Windows.MainShellWindow.SheetDoorShell) is { } owner)
+                        await CounterSignIn(owner);
+                }
+                catch (Exception ex) { Log.Warning(ex, "PrizeCounter: sign-in failed"); }
+                finally { if (ReferenceEquals(_sheetSignInToken, token)) _sheetSignInToken = null; }
+            }
+            if (!ReferenceEquals(surface, _sheetSurface) || generation != _sheetGeneration) return;
+            var now = FriendsHead.Identity()?.UnifiedId;
+            if (!PrizeCounterRules.SignedInSince(_sheetOpener, now)) return;
+            try { LoadSheetPage(surface, now); }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "PrizeCounter: sheet reload after sign-in failed, closing");
+                CloseSheetFor(PrizeCounterRules.CloseFailed);
+            }
+        }
+
         private static bool IsProfileWearId(string? wearId) =>
             wearId != null && (wearId.StartsWith("profile.frame.", StringComparison.Ordinal) ||
                 wearId.StartsWith("profile.avatar.", StringComparison.Ordinal) ||
                 wearId.StartsWith("prime.frame.", StringComparison.Ordinal));
 
-        /// <summary>WPF BuildInit (:531). Never the token.</summary>
-        private object CounterInit()
+        /// <summary>WPF BuildInit (:531). Never the token. Door sheets set <c>sheet = true</c>.</summary>
+        private static JObject BuildCounterInit(string from, string? tab, bool isSheet)
         {
             var s = CoreSettings.Current;
             var id = FriendsHead.Identity();
@@ -204,7 +376,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
 #if DEBUG
             if (CounterPreviewOn()) sp = CounterPreview().Sp;   // WPF :636: preview's own wallet, never the real one
 #endif
-            return new
+            var init = JObject.FromObject(new
             {
                 type = "init", protocol = 1, sp, locale = LocalizationManager.Instance.CurrentLanguage,
                 identity = id == null ? null : new { unifiedId = id.Value.UnifiedId },
@@ -212,10 +384,12 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
                     .ToDictionary(k => k, k => Loc.Get(k), StringComparer.Ordinal),
                 motion = PrizeCounterRules.MotionWire(s.MotionLevel, GentleVisuals.On),
                 gentle = GentleVisuals.On, reducedMotion = !UiMotionPreference.AnimationsEnabled,   // WPF :535 ClientAreaAnimation
-                tab = !RainV2Gate.On && PrizeCounterRules.IsRainId(_counterTab) ? null : _counterTab,
-                from = _counterFrom, wears = new[] { "profile" }, platform = "desktop",
+                tab = !RainV2Gate.On && PrizeCounterRules.IsRainId(tab) ? null : tab,
+                from, wears = new[] { "profile" }, platform = "desktop",
                 companion = CompanionName.ForActiveMod(), rainV2 = RainV2Gate.On,
-            };
+            });
+            if (isSheet) init["sheet"] = true;
+            return init;
         }
     }
 }

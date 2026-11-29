@@ -1815,5 +1815,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Why: Avalonia does not have an <code>OwnProfileLook</code> service yet. Parameterizing <code>ShopPreviewBackend.Wire(Action&lt;ShopPreviewBackend&gt;? onEnabled = null)</code> keeps <code>CCP.Core</code> free of WPF's <code>OwnProfileLook</code> while preserving WPF's exact preview overlay via <code>ConditioningControlPanel/App.xaml.cs</code>.</li>
 <li>Follow-up: once <code>OwnProfileLook</code> is ported to Avalonia/Core, pass its preview binding into <code>App.WireShopPreview</code>.</li>
 </ul>
+<h2 id="2026-11-29-counter-sheet-host-seam">2026-11-29: Avalonia per-window counter sheets mount behind CounterSheetHost.MountFactory until row #42 CounterSheetView.cs lands (pc-1124-43; worker)</h2>
+<ul>
+<li>Decision: define <code>ICounterSheetView</code>, <code>ICounterSheetDoor</code>, <code>CounterSheetHost.MountFactory</code> (nullable, defaulting to <code>null</code>), and <code>SheetCounterSurface : ICounterSurface</code> in <code>CCP.Avalonia/Views/Controls/ICounterSheetView.cs</code>, while moving pure <code>CounterSheetRules</code> and <code>ICounterSurface</code> into <code>CCP.Core</code>. Both <code>MainShellWindow</code> and <code>LauncherWindow</code> mount through <code>MountFactory</code> and <code>GameWindow.PrizeCounter.cs</code> owns door selection, <code>init.sheet = true</code>, second-press close, queued <code>OnSheetWantsClose</code>, and panic/exit teardown, falling back cleanly to the standalone <code>GameWindow</code> while <code>MountFactory == null</code>.</li>
+<li>Why: Avalonia <code>CounterSheetView.cs</code> (row #42) lives in a parallel lane and is absent on <code>agy/base</code>. Keeping host ownership wired against <code>ICounterSheetView</code> preserves WPF's exact fallback semantics and lets row #42 plug in by assigning <code>CounterSheetHost.MountFactory = CounterSheetView.Mount</code> without re-wiring either door window or <code>GameWindow.PrizeCounter.cs</code>.</li>
+<li>Follow-up: once row #42 lands <code>CCP.Avalonia/Views/Controls/CounterSheetView.cs</code>, register <code>CounterSheetHost.MountFactory</code> and re-verify live 2D sheet rendering to promote row #43 from <code>partial</code> to <code>wired</code>.</li>
+</ul>
 </body>
 </html>
