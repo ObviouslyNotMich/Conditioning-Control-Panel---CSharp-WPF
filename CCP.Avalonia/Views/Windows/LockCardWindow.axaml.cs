@@ -317,12 +317,14 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             // user can actually type into.
             if (_isPrimary)
             {
+                // #1698: a plain Activate / SetForegroundWindow fails silently while another app holds the keyboard.
+                Platform.ForegroundGrab.Take(this);
                 Activate();
                 FocusInput();
             }
 
-            Log.Information("Lock Card shown - Phrase: {Phrase}, Repeats: {Repeats}, Strict: {Strict}, Voice: {Voice}",
-                _phrase, _requiredRepeats, _strictMode, _voiceMode);
+            Log.Information("Lock Card shown - Phrase: {Phrase}, Repeats: {Repeats}, Strict: {Strict}, Voice: {Voice}, Foreground: {Fg}",
+                _phrase, _requiredRepeats, _strictMode, _voiceMode, Platform.ForegroundGrab.Owns(this));
 
             // Begin the spoken-solve listen loop on the primary monitor (WPF :620).
             if (_isPrimary && _voiceMode) StartVoiceSolve();
@@ -1144,7 +1146,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
 
                 // Last, so the card that can be typed into owns the foreground.
-                primary.Activate();
+                primary.TakeKeyboard();
                 // A refused activation leaves the card on top but never active, so Deactivated never reclaims it.
                 Platform.KeyboardReclaim.Start(primary, () => !primary._isCompleted && !primary._fadingOut,
                     primary.FocusInput, "Lock Card");
@@ -1156,6 +1158,20 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 Log.Warning("LockCardWindow.ShowOnAllMonitors failed: {Error}", ex.Message);
                 ForceCloseAll();
             }
+        }
+
+        /// <summary>
+        /// #1698: mirrors shown after the primary can take activation inside our process, so the
+        /// primary takes the foreground back here and re-checks at ContextIdle once the show settles.
+        /// </summary>
+        private void TakeKeyboard()
+        {
+            Platform.ForegroundGrab.Take(this);
+            Activate();
+            FocusInput();
+            Platform.ForegroundGrab.RecheckSoon(this,
+                () => _isPrimary && !_isCompleted && !_fadingOut && IsVisible,
+                FocusInput, "LockCardWindow");
         }
 
         /// <summary>

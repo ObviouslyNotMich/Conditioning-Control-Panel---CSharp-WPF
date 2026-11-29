@@ -205,9 +205,22 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
                 }
             }
 
-            primaryWindow.Activate();   // WPF SetForegroundWindow equivalent
+            primaryWindow.TakeKeyboard();
             Platform.KeyboardReclaim.Start(primaryWindow, () => !primaryWindow._isCompleted,
                 () => primaryWindow._txtAnswer.Focus(), "Bubble count answer");
+        }
+
+        /// <summary>
+        /// #1698: a plain Activate() fails silently while another app holds the keyboard, so take the
+        /// real foreground and re-check at ContextIdle once the show settles.
+        /// </summary>
+        private void TakeKeyboard()
+        {
+            Platform.ForegroundGrab.Take(this);
+            Activate();
+            Platform.ForegroundGrab.RecheckSoon(this,
+                () => !_isCompleted && IsVisible,
+                () => _txtAnswer.Focus(), "BubbleCountResultWindow");
         }
 
         private void PositionOnScreen(Screen? target)

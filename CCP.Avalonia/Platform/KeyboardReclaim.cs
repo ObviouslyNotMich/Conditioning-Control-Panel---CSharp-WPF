@@ -17,7 +17,7 @@ internal static class KeyboardReclaim
 {
     // shortcut: an X11 client under KWin Wayland cannot take focus from a native Wayland app; upgrade
     // to xdg-activation if the card ever goes native Wayland.
-    internal static Func<Window, bool> NativeFocus = w => !OperatingSystem.IsWindows() && X11Overlay.ActivateClickThrough(w);
+    internal static Func<Window, bool> NativeFocus = w => OperatingSystem.IsWindows() ? ForegroundGrab.Take(w) : X11Overlay.ActivateClickThrough(w);
     internal static Func<Window, bool> HasKeyboard = w => w.IsActive;
     internal static TimeSpan Interval = TimeSpan.FromMilliseconds(150);
     internal const int Attempts = 13;
