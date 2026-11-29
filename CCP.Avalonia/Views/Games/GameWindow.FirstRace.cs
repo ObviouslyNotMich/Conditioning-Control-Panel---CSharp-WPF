@@ -164,7 +164,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             CancelRaceFetch();
             _raceCard = false;
-            Content = Web;
+            Content = (object?)RootGrid ?? Web;
             OpenGlassroad();
             Load(Server());
         }

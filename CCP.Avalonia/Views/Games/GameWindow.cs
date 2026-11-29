@@ -91,6 +91,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         internal static Func<WebAssetServer> Server { get; set; } = () => WebAssetServer.Shared;
 
         internal Game Spec { get; }
+        internal Grid? RootGrid { get; private set; }
         internal WebHost Web { get; }
         internal Uri? PageUrl { get; private set; }
         internal bool IsReady { get; private set; }
@@ -294,7 +295,9 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             Width = 1280;
             Height = 800;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Content = Web;
+            RootGrid = new Grid();
+            RootGrid.Children.Add(Web);
+            Content = RootGrid;
             Web.WebMessage += OnPageMessage;
             PropertyChanged += (_, e) =>
             {
@@ -651,9 +654,16 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
             _ = Web.PostJsonAsync(json);
         }
 
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+            if (change.Property == ContentProperty && ReferenceEquals(change.OldValue, RootGrid) && change.NewValue == null)
+                RootGrid?.Children.Remove(Web);
+        }
+
         // ---- panic (PanicSurfaces "games", WPF GameSurfaces.cs:53-55 -> CloseActive("panic")) ----
 
-        internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0; }
+        internal static bool IsAnyOpen() { lock (Open) return Open.Count > 0 || IsCounterSheetOpen; }
         internal static bool IsAnyStartupGameOpen() { lock (Open) return Open.Any(w => w.Spec.Id != FypId && w.Spec.Id != "loom"); }
 
         internal static GameWindow[] OpenWindowsForTests() { lock (Open) return Open.ToArray(); }
@@ -667,6 +677,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             _goonPanicEpoch++;
             _dtrhPanicEpoch++; // also cancels a recovery whose Closed callback re-enters panic
+            if (IsCounterSheetOpen) CloseCounterSheetFor(PrizeCounterRules.ClosePanic);
             GameWindow[] all;
             lock (Open) all = Open.ToArray();
             foreach (var w in all)

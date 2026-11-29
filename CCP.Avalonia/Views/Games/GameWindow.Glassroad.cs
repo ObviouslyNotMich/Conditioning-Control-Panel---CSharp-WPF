@@ -93,6 +93,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (!_grOpen) return;
             _grOpen = false;
+            if (_grCounterOpen) { _grCounterOpen = false; DetachCounterOpener(OnGlassroadCounterClosed); }
             PrizeOwnership.Changed -= OnGlassroadOwned;
             if (_grHaptics != null) _grHaptics.ConnectionChanged -= OnGlassroadToys;
             _grHaptics = null;
@@ -222,7 +223,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Games
         {
             if (!_grOpen || _closing) return;
             Post(new { type = "pause", on = true });
-            if (_grCounterOpen) { LaunchPrizeCounter(); return; }
+            if (_grCounterOpen) { BringCounterForward(); return; }
             _grCounterOpen = true;
             LaunchPrizeCounter("glassroad", "kart", OnGlassroadCounterClosed);
         }

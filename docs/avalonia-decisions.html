@@ -1815,5 +1815,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Why: Avalonia does not have an <code>OwnProfileLook</code> service yet. Parameterizing <code>ShopPreviewBackend.Wire(Action&lt;ShopPreviewBackend&gt;? onEnabled = null)</code> keeps <code>CCP.Core</code> free of WPF's <code>OwnProfileLook</code> while preserving WPF's exact preview overlay via <code>ConditioningControlPanel/App.xaml.cs</code>.</li>
 <li>Follow-up: once <code>OwnProfileLook</code> is ported to Avalonia/Core, pass its preview binding into <code>App.WireShopPreview</code>.</li>
 </ul>
+<h2 id="2026-11-29-game-counter-sheet-seam-and-airspace">2026-11-29: GameCounterSheet mounts behind the row #42 CounterSheetHost seam and hides WebHost for airspace (pc-1124-57; worker)</h2>
+<ul>
+<li>Decision: Avalonia game-door sheets (<code>Views/Controls/GameCounterSheet.cs</code>) mount via <code>ICounterSheetView</code> / <code>CounterSheetHost.MountFactory</code> (default <code>null</code> until row #42 <code>CounterSheetView.cs</code> lands and registers itself, preserving the standalone counter window fallback). While a game sheet is down, <code>GameCounterSheet.Freeze()</code> hides <code>GameWindow.Web</code> (<code>IsVisible = false</code>) and <code>Thaw()</code> restores it on <code>ICounterSheetView.Retracted</code>.</li>
+<li>Why: Avalonia's <code>WebHost</code> wraps native WebView2 (Windows) and WebKitGTK/WPE (Linux) views without cross-platform <code>CapturePreviewAsync</code> or Win32 <code>SetWindowRgn</code> HWND region clipping. Hiding <code>WebHost</code> avoids native airspace bleeding over the Avalonia scrim and sheet on both platforms; the game itself already pauses through its own counter door, and <code>Thaw()</code> restores <code>WebHost.FocusPage()</code> on a calm <code>back</code> close once visible again.</li>
+<li>Scope remaining: row #42 registers <code>CounterSheetHost.MountFactory</code>; BackRoom and RainWardrobe hosts are not yet ported on Avalonia and fall back cleanly through <code>GameHostOf</code> returning <code>null</code>.</li>
+</ul>
 </body>
 </html>
