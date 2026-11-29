@@ -1,0 +1,146 @@
+diff --git a/ConditioningControlPanel/MainWindow/MainWindow.Browser.cs b/ConditioningControlPanel/MainWindow/MainWindow.Browser.cs
+index 7e8fdad16d..020be921bf 100644
+--- a/ConditioningControlPanel/MainWindow/MainWindow.Browser.cs
++++ b/ConditioningControlPanel/MainWindow/MainWindow.Browser.cs
+@@ -3227,9 +3227,14 @@ public void EnterBrowserFullscreen()
+                     // One screen only: no display clone (#1565). A video the user maximized goes
+                     // there too (owner 2026-11-22, ccp-bugs #1720): the effects follow the content
+                     // screen, so a hand fullscreen on the panel's screen left them drawing elsewhere.
+-                    var screen = App.GetPrimaryContentScreen()
+-                        ?? System.Windows.Forms.Screen.FromHandle(
+-                            new System.Windows.Interop.WindowInteropHelper(this).Handle);
++                    // When the panel's screen already shows content (e.g. "all monitors") it stays
++                    // there, where the player is looking.
++                    var panelScreen = System.Windows.Forms.Screen.FromHandle(
++                        new System.Windows.Interop.WindowInteropHelper(this).Handle);
++                    var screen = (!takeover && Services.Browser.BrowserFullscreenScreen.PanelShowsContent(
++                                        panelScreen.DeviceName, App.GetGlobalScreens().Select(s => s.DeviceName)))
++                        ? panelScreen
++                        : App.GetPrimaryContentScreen() ?? panelScreen;
+                     // Screen bounds are pixels, Left/Top are DIPs (same as the video windows).
+                     var hostDpi = BubbleCountWindow.GetDpiForScreen(screen);
+                     if (!(hostDpi > 0)) hostDpi = 1.0;
+diff --git a/ConditioningControlPanel/Services/Browser/BrowserFullscreenScreen.cs b/ConditioningControlPanel/Services/Browser/BrowserFullscreenScreen.cs
+new file mode 100644
+index 0000000000..594e4814e2
+--- /dev/null
++++ b/ConditioningControlPanel/Services/Browser/BrowserFullscreenScreen.cs
+@@ -0,0 +1,20 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++
++namespace ConditioningControlPanel.Services.Browser
++{
++    /// <summary>
++    /// Where a browser video the player fullscreened by hand goes (owner 2026-11-22, ccp-bugs #1720).
++    /// Effects follow the content screens ("Show content on"), so a video left on a screen that shows
++    /// no content had them drawing elsewhere. When the panel's own screen already shows content
++    /// (one of several, or "all monitors"), the video stays there, where the player is looking;
++    /// otherwise it goes to the primary content screen, like a takeover. Pure, so it is testable.
++    /// </summary>
++    internal static class BrowserFullscreenScreen
++    {
++        public static bool PanelShowsContent(string? panelDevice, IEnumerable<string?> contentDevices)
++            => !string.IsNullOrEmpty(panelDevice)
++               && contentDevices.Any(d => string.Equals(d, panelDevice, StringComparison.OrdinalIgnoreCase));
++    }
++}
+diff --git a/ConditioningControlPanel/Services/Compositor/BrainDrainLayer.cs b/ConditioningControlPanel/Services/Compositor/BrainDrainLayer.cs
+index e497aca910..7eeb082103 100644
+--- a/ConditioningControlPanel/Services/Compositor/BrainDrainLayer.cs
++++ b/ConditioningControlPanel/Services/Compositor/BrainDrainLayer.cs
+@@ -430,7 +430,7 @@ private void UpdateUndertow(TimeSpan delta)
+                 on = Super.SuperBase.UndertowLit(
+                     Super.SuperAccess.IsOn(Super.SuperEffect.Undertow),
+                     Super.SuperAccess.IsSelected(Super.SuperEffect.Undertow),
+-                    App.Overlay?.TimedBrainDrainActive == true);
++                    App.Overlay?.LentBrainDrainActive == true);
+             }
+             catch { }
+             if (on != _undertowOn)
+diff --git a/ConditioningControlPanel/Services/Flash/FlashService.cs b/ConditioningControlPanel/Services/Flash/FlashService.cs
+index 34f0ae81cd..2c2f56a519 100644
+--- a/ConditioningControlPanel/Services/Flash/FlashService.cs
++++ b/ConditioningControlPanel/Services/Flash/FlashService.cs
+@@ -2074,6 +2074,10 @@ private void SpawnFlashWindow(LoadedImageData imageData, AppSettings settings, i
+                         ? FlashMotion.Resolve(FlashMotionStyle.DriftBounce,
+                             true, true, MotionFx.Level, _random)
+                         : ResolveMotionStyle(settings, inheritMotion);
++                    // A Pendulum hangs tilted from its rope: the fly-out from the bubble cannot land on
++                    // that pose without a jump, so a delivered picture drifts instead (review of #1716).
++                    if (imageData.BubbleOriginPx != null && window.MotionStyle == FlashMotionStyle.Pendulum)
++                        window.MotionStyle = FlashMotionStyle.DriftBounce;
+                     SpawnLayerVisual(window, imageData, monitor,
+                         layerGlowColor, layerGlowRadius, layerGlowOpacity, luckyFx, window.MotionStyle,
+                         roundedWpf && ownsFlashV2);
+diff --git a/ConditioningControlPanel/Services/Notifications/OverlayService.cs b/ConditioningControlPanel/Services/Notifications/OverlayService.cs
+index 31ef3308ff..3eacbd1275 100644
+--- a/ConditioningControlPanel/Services/Notifications/OverlayService.cs
++++ b/ConditioningControlPanel/Services/Notifications/OverlayService.cs
+@@ -346,6 +346,10 @@ private Compositor.BrainDrainLayer GetBrainDrainLayer()
+     /// <summary>True while at least one TIMED brain-drain overlay is still in flight. Melt and
+     /// plain blur are one overlay, so a second timed drain must never start over the first.</summary>
+     public bool TimedBrainDrainActive => _timedBrainDrainHolds > 0;
++
++    /// <summary>A drain lent by a bubble's timer or a Deeper band, i.e. running without the player's
++    /// own Brain Drain: V2 rides the player's pick for it (ccp-bugs #1718).</summary>
++    public bool LentBrainDrainActive => _timedBrainDrainHolds > 0 || _sustainedBrainDrainHeld;
+     private bool SpiralShowing => _spiralWindows.Count > 0 || _spiralLayer?.IsShowing == true
+         || _spiralLayerDecodePending != null;
+     // Off-thread spiral decode state for the layer route: the path being decoded right now
+diff --git a/Tests/ConditioningControlPanel.Tests/BrowserFullscreenScreenTests.cs b/Tests/ConditioningControlPanel.Tests/BrowserFullscreenScreenTests.cs
+index 43e2f7ac07..1fd0c2468f 100644
+--- a/Tests/ConditioningControlPanel.Tests/BrowserFullscreenScreenTests.cs
++++ b/Tests/ConditioningControlPanel.Tests/BrowserFullscreenScreenTests.cs
+@@ -1,23 +1,31 @@
+ using System;
+ using System.IO;
++using ConditioningControlPanel.Services.Browser;
+ using Xunit;
+ 
+ namespace ConditioningControlPanel.Tests;
+ 
+-/// <summary>A browser video in fullscreen sits on the content screen whoever asked for it (owner
+-/// 2026-11-22, ccp-bugs #1720): the effects follow that screen, so a hand fullscreen left on the
+-/// panel's screen had them drawing on another monitor.</summary>
++/// <summary>A hand fullscreen goes to the content screen unless the panel's screen already shows
++/// content (owner 2026-11-22, ccp-bugs #1720; review: "all monitors" must not jump the video away).</summary>
+ public class BrowserFullscreenScreenTests
+ {
++    [Theory]
++    [InlineData(@"\.\DISPLAY2", new[] { @"\.\DISPLAY1", @"\.\DISPLAY2" }, true)]   // all monitors: stays
++    [InlineData(@"\.\DISPLAY2", new[] { @"\.\DISPLAY2" }, true)]                    // panel screen is the content screen
++    [InlineData(@"\.\DISPLAY2", new[] { @"\.\DISPLAY1" }, false)]                   // content elsewhere: moves
++    [InlineData(@"\.\display1", new[] { @"\.\DISPLAY1" }, true)]                    // device names ignore case
++    [InlineData("", new[] { @"\.\DISPLAY1" }, false)]
++    public void Stays_only_where_content_already_shows(string panel, string[] content, bool stays)
++        => Assert.Equal(stays, BrowserFullscreenScreen.PanelShowsContent(panel, content));
++
+     [Fact]
+-    public void Hand_and_takeover_fullscreen_both_use_the_content_screen()
++    public void The_host_asks_the_rule_for_hand_fullscreens_only()
+     {
+         var root = new DirectoryInfo(AppContext.BaseDirectory);
+         while (root != null && !Directory.Exists(Path.Combine(root.FullName, "ConditioningControlPanel", "Resources"))) root = root.Parent;
+         Assert.NotNull(root);
+         var source = File.ReadAllText(Path.Combine(root!.FullName, "ConditioningControlPanel", "MainWindow", "MainWindow.Browser.cs"));
+-
++        Assert.Contains("!takeover && Services.Browser.BrowserFullscreenScreen.PanelShowsContent(", source);
+         Assert.DoesNotContain("takeover ? App.GetPrimaryContentScreen() : null", source);
+-        Assert.Contains("var screen = App.GetPrimaryContentScreen()", source);
+     }
+ }
+diff --git a/Tests/ConditioningControlPanel.Tests/SuperBaseTests.cs b/Tests/ConditioningControlPanel.Tests/SuperBaseTests.cs
+index 5837d721f2..7651e679ee 100644
+--- a/Tests/ConditioningControlPanel.Tests/SuperBaseTests.cs
++++ b/Tests/ConditioningControlPanel.Tests/SuperBaseTests.cs
+@@ -73,7 +73,7 @@ public void A_bubble_drain_reads_the_switch_in_the_layer()
+         var src = System.IO.File.ReadAllText(System.IO.Path.Combine(
+             root!.FullName, "ConditioningControlPanel", "Services", "Compositor", "BrainDrainLayer.cs"));
+         Assert.Contains("SuperBase.UndertowLit(", src);
+-        Assert.Contains("TimedBrainDrainActive", src);
++        Assert.Contains("LentBrainDrainActive", src);
+     }
+ 
+     [Fact]

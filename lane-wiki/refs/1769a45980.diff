@@ -1,0 +1,47 @@
+diff --git a/ConditioningControlPanel/MainWindow/MainWindow.Browser.cs b/ConditioningControlPanel/MainWindow/MainWindow.Browser.cs
+index ceb9d6a555..7e8fdad16d 100644
+--- a/ConditioningControlPanel/MainWindow/MainWindow.Browser.cs
++++ b/ConditioningControlPanel/MainWindow/MainWindow.Browser.cs
+@@ -3224,9 +3224,10 @@ public void EnterBrowserFullscreen()
+ 
+                     // A takeover goes where the app's content goes ("Show content on", the screen
+                     // the main video copy uses), not wherever the panel happens to sit (#1649).
+-                    // One screen only: no display clone (#1565). A video the user maximized stays
+-                    // on the panel's screen, where they are looking.
+-                    var screen = (takeover ? App.GetPrimaryContentScreen() : null)
++                    // One screen only: no display clone (#1565). A video the user maximized goes
++                    // there too (owner 2026-11-22, ccp-bugs #1720): the effects follow the content
++                    // screen, so a hand fullscreen on the panel's screen left them drawing elsewhere.
++                    var screen = App.GetPrimaryContentScreen()
+                         ?? System.Windows.Forms.Screen.FromHandle(
+                             new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                     // Screen bounds are pixels, Left/Top are DIPs (same as the video windows).
+diff --git a/Tests/ConditioningControlPanel.Tests/BrowserFullscreenScreenTests.cs b/Tests/ConditioningControlPanel.Tests/BrowserFullscreenScreenTests.cs
+new file mode 100644
+index 0000000000..43e2f7ac07
+--- /dev/null
++++ b/Tests/ConditioningControlPanel.Tests/BrowserFullscreenScreenTests.cs
+@@ -0,0 +1,23 @@
++using System;
++using System.IO;
++using Xunit;
++
++namespace ConditioningControlPanel.Tests;
++
++/// <summary>A browser video in fullscreen sits on the content screen whoever asked for it (owner
++/// 2026-11-22, ccp-bugs #1720): the effects follow that screen, so a hand fullscreen left on the
++/// panel's screen had them drawing on another monitor.</summary>
++public class BrowserFullscreenScreenTests
++{
++    [Fact]
++    public void Hand_and_takeover_fullscreen_both_use_the_content_screen()
++    {
++        var root = new DirectoryInfo(AppContext.BaseDirectory);
++        while (root != null && !Directory.Exists(Path.Combine(root.FullName, "ConditioningControlPanel", "Resources"))) root = root.Parent;
++        Assert.NotNull(root);
++        var source = File.ReadAllText(Path.Combine(root!.FullName, "ConditioningControlPanel", "MainWindow", "MainWindow.Browser.cs"));
++
++        Assert.DoesNotContain("takeover ? App.GetPrimaryContentScreen() : null", source);
++        Assert.Contains("var screen = App.GetPrimaryContentScreen()", source);
++    }
++}

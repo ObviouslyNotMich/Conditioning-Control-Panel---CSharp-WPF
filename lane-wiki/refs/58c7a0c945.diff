@@ -1,0 +1,682 @@
+diff --git a/ConditioningControlPanel/Localization/Languages/de.json b/ConditioningControlPanel/Localization/Languages/de.json
+index 118a7dd031..21b912cdc6 100644
+--- a/ConditioningControlPanel/Localization/Languages/de.json
++++ b/ConditioningControlPanel/Localization/Languages/de.json
+@@ -3411,6 +3411,10 @@
+   "mod_phrase_header": "{0} ({1} Phrasen)",
+   "mod_loaded_active": "Aktiven Mod geladen: {0}",
+   "mod_exported_filename": "Exportiert: {0}",
++  "btn_mod_draft_restore": "Entwurf wiederherstellen",
++  "btn_mod_draft_discard": "Verwerfen",
++  "mod_draft_strip": "Es gibt einen Entwurf vom {0}, der nicht exportiert wurde.",
++  "mod_draft_restored": "Entwurf wiederhergestellt",
+   "mod_loaded": "Geladen: {0}",
+   "mod_status_bar": "Bilder: {0}/{1}  |  Audio: {2}/14  |  Sprachzeilen: {3}  |  Phrasen: {4}  |  Ersetzungen: {5}",
+   "msg_settings_backed_up_to_cloud_successfully": "Einstellungen erfolgreich in die Cloud gesichert!",
+diff --git a/ConditioningControlPanel/Localization/Languages/en.json b/ConditioningControlPanel/Localization/Languages/en.json
+index 9985daaeed..c454033840 100644
+--- a/ConditioningControlPanel/Localization/Languages/en.json
++++ b/ConditioningControlPanel/Localization/Languages/en.json
+@@ -4631,6 +4631,10 @@
+   "mod_phrase_header": "{0} ({1} phrases)",
+   "mod_loaded_active": "Loaded active mod: {0}",
+   "mod_exported_filename": "Exported: {0}",
++  "btn_mod_draft_restore": "Restore draft",
++  "btn_mod_draft_discard": "Discard",
++  "mod_draft_strip": "You have a draft from {0} that was not exported.",
++  "mod_draft_restored": "Draft restored",
+   "mod_loaded": "Loaded: {0}",
+   "mod_status_bar": "Images: {0}/{1}  |  Audio: {2}/14  |  Voice Lines: {3}  |  Phrases: {4}  |  Replacements: {5}",
+   "msg_settings_backed_up_to_cloud_successfully": "Settings backed up to cloud successfully!",
+diff --git a/ConditioningControlPanel/Localization/Languages/es.json b/ConditioningControlPanel/Localization/Languages/es.json
+index 1486607d8d..f842c91028 100644
+--- a/ConditioningControlPanel/Localization/Languages/es.json
++++ b/ConditioningControlPanel/Localization/Languages/es.json
+@@ -3411,6 +3411,10 @@
+   "mod_phrase_header": "{0} ({1} frases)",
+   "mod_loaded_active": "Mod activo cargado: {0}",
+   "mod_exported_filename": "Exportado: {0}",
++  "btn_mod_draft_restore": "Restaurar borrador",
++  "btn_mod_draft_discard": "Descartar",
++  "mod_draft_strip": "Hay un borrador del {0} que no se exportó.",
++  "mod_draft_restored": "Borrador restaurado",
+   "mod_loaded": "Cargado: {0}",
+   "mod_status_bar": "Imágenes: {0}/{1}  |  Audio: {2}/14  |  Líneas de Voz: {3}  |  Frases: {4}  |  Reemplazos: {5}",
+   "msg_settings_backed_up_to_cloud_successfully": "¡Ajustes respaldados en la nube exitosamente!",
+diff --git a/ConditioningControlPanel/Localization/Languages/fr.json b/ConditioningControlPanel/Localization/Languages/fr.json
+index 664ec19d9d..d47417a06f 100644
+--- a/ConditioningControlPanel/Localization/Languages/fr.json
++++ b/ConditioningControlPanel/Localization/Languages/fr.json
+@@ -3411,6 +3411,10 @@
+   "mod_phrase_header": "{0} ({1} phrases)",
+   "mod_loaded_active": "Mod actif chargé : {0}",
+   "mod_exported_filename": "Exporté : {0}",
++  "btn_mod_draft_restore": "Restaurer le brouillon",
++  "btn_mod_draft_discard": "Ignorer",
++  "mod_draft_strip": "Un brouillon du {0} n'a pas été exporté.",
++  "mod_draft_restored": "Brouillon restauré",
+   "mod_loaded": "Chargé : {0}",
+   "mod_status_bar": "Images : {0}/{1}  |  Audio : {2}/14  |  Lignes vocales : {3}  |  Phrases : {4}  |  Remplacements : {5}",
+   "msg_settings_backed_up_to_cloud_successfully": "Paramètres sauvegardés dans le cloud avec succès !",
+diff --git a/ConditioningControlPanel/Localization/Languages/it.json b/ConditioningControlPanel/Localization/Languages/it.json
+index cdddc0bfaf..7a7a01ee8e 100644
+--- a/ConditioningControlPanel/Localization/Languages/it.json
++++ b/ConditioningControlPanel/Localization/Languages/it.json
+@@ -4405,6 +4405,10 @@
+   "mod_phrase_header": "{0} ({1} frasi)",
+   "mod_loaded_active": "Mod attiva caricata: {0}",
+   "mod_exported_filename": "Esportata: {0}",
++  "btn_mod_draft_restore": "Ripristina bozza",
++  "btn_mod_draft_discard": "Scarta",
++  "mod_draft_strip": "C'è una bozza del {0} non esportata.",
++  "mod_draft_restored": "Bozza ripristinata",
+   "mod_loaded": "Caricata: {0}",
+   "mod_status_bar": "Immagini: {0}/{1}  |  Audio: {2}/14  |  Voci: {3}  |  Frasi: {4}  |  Sostituzioni: {5}",
+   "msg_settings_backed_up_to_cloud_successfully": "Backup delle impostazioni nel cloud completato!",
+diff --git a/ConditioningControlPanel/Localization/Languages/ja.json b/ConditioningControlPanel/Localization/Languages/ja.json
+index fa2cb5464b..bff88b9dd0 100644
+--- a/ConditioningControlPanel/Localization/Languages/ja.json
++++ b/ConditioningControlPanel/Localization/Languages/ja.json
+@@ -3411,6 +3411,10 @@
+   "mod_phrase_header": "{0}（{1}フレーズ）",
+   "mod_loaded_active": "アクティブなModを読込：{0}",
+   "mod_exported_filename": "エクスポート：{0}",
++  "btn_mod_draft_restore": "下書きを復元",
++  "btn_mod_draft_discard": "破棄",
++  "mod_draft_strip": "{0} の下書きがエクスポートされていません。",
++  "mod_draft_restored": "下書きを復元しました",
+   "mod_loaded": "読込：{0}",
+   "mod_status_bar": "画像：{0}/{1}  |  オーディオ：{2}/14  |  ボイスライン：{3}  |  フレーズ：{4}  |  置換：{5}",
+   "msg_settings_backed_up_to_cloud_successfully": "設定をクラウドにバックアップしました！",
+diff --git a/ConditioningControlPanel/Localization/Languages/ko.json b/ConditioningControlPanel/Localization/Languages/ko.json
+index e46797d283..923c210556 100644
+--- a/ConditioningControlPanel/Localization/Languages/ko.json
++++ b/ConditioningControlPanel/Localization/Languages/ko.json
+@@ -3411,6 +3411,10 @@
+   "mod_phrase_header": "{0} ({1}개 문구)",
+   "mod_loaded_active": "활성 모드 로드됨: {0}",
+   "mod_exported_filename": "내보내기 완료: {0}",
++  "btn_mod_draft_restore": "초안 복원",
++  "btn_mod_draft_discard": "삭제",
++  "mod_draft_strip": "{0}에 저장된 초안이 아직 내보내지지 않았습니다.",
++  "mod_draft_restored": "초안을 복원했습니다",
+   "mod_loaded": "로드됨: {0}",
+   "mod_status_bar": "이미지: {0}/{1}  |  오디오: {2}/14  |  음성 대사: {3}  |  문구: {4}  |  교체: {5}",
+   "msg_settings_backed_up_to_cloud_successfully": "설정이 클라우드에 성공적으로 백업됐어요!",
+diff --git a/ConditioningControlPanel/Localization/Languages/pt-BR.json b/ConditioningControlPanel/Localization/Languages/pt-BR.json
+index 7c10211d8e..efd2cf898a 100644
+--- a/ConditioningControlPanel/Localization/Languages/pt-BR.json
++++ b/ConditioningControlPanel/Localization/Languages/pt-BR.json
+@@ -3411,6 +3411,10 @@
+   "mod_phrase_header": "{0} ({1} frases)",
+   "mod_loaded_active": "Mod ativo carregado: {0}",
+   "mod_exported_filename": "Exportado: {0}",
++  "btn_mod_draft_restore": "Restaurar rascunho",
++  "btn_mod_draft_discard": "Descartar",
++  "mod_draft_strip": "Há um rascunho de {0} que não foi exportado.",
++  "mod_draft_restored": "Rascunho restaurado",
+   "mod_loaded": "Carregado: {0}",
+   "mod_status_bar": "Imagens: {0}/{1}  |  Áudio: {2}/14  |  Falas: {3}  |  Frases: {4}  |  Substituições: {5}",
+   "msg_settings_backed_up_to_cloud_successfully": "Configurações salvas na nuvem com sucesso!",
+diff --git a/ConditioningControlPanel/Localization/Languages/ru.json b/ConditioningControlPanel/Localization/Languages/ru.json
+index 422b62e470..5c9e87d133 100644
+--- a/ConditioningControlPanel/Localization/Languages/ru.json
++++ b/ConditioningControlPanel/Localization/Languages/ru.json
+@@ -3411,6 +3411,10 @@
+   "mod_phrase_header": "{0} ({1} фраз)",
+   "mod_loaded_active": "Загружен активный мод: {0}",
+   "mod_exported_filename": "Экспортировано: {0}",
++  "btn_mod_draft_restore": "Восстановить черновик",
++  "btn_mod_draft_discard": "Удалить",
++  "mod_draft_strip": "Черновик от {0} не был экспортирован.",
++  "mod_draft_restored": "Черновик восстановлен",
+   "mod_loaded": "Загружено: {0}",
+   "mod_status_bar": "Изображения: {0}/{1}  |  Аудио: {2}/14  |  Голос. реплики: {3}  |  Фразы: {4}  |  Замены: {5}",
+   "msg_settings_backed_up_to_cloud_successfully": "Настройки успешно сохранены в облако!",
+diff --git a/ConditioningControlPanel/Localization/Languages/zh-CN.json b/ConditioningControlPanel/Localization/Languages/zh-CN.json
+index f56c1b5749..e2e594ae98 100644
+--- a/ConditioningControlPanel/Localization/Languages/zh-CN.json
++++ b/ConditioningControlPanel/Localization/Languages/zh-CN.json
+@@ -4189,6 +4189,10 @@
+   "mod_phrase_header": "{0}（{1} 条短语）",
+   "mod_loaded_active": "已加载活跃模组：{0}",
+   "mod_exported_filename": "已导出：{0}",
++  "btn_mod_draft_restore": "恢复草稿",
++  "btn_mod_draft_discard": "丢弃",
++  "mod_draft_strip": "{0} 的草稿尚未导出。",
++  "mod_draft_restored": "草稿已恢复",
+   "mod_loaded": "已加载：{0}",
+   "mod_status_bar": "图片：{0}/{1}  |  音频：{2}/14  |  语音：{3}  |  短语：{4}  |  替换：{5}",
+   "msg_settings_backed_up_to_cloud_successfully": "设置已成功备份到云端！",
+diff --git a/ConditioningControlPanel/Services/ModCreatorDraftStore.cs b/ConditioningControlPanel/Services/ModCreatorDraftStore.cs
+new file mode 100644
+index 0000000000..7205748d07
+--- /dev/null
++++ b/ConditioningControlPanel/Services/ModCreatorDraftStore.cs
+@@ -0,0 +1,125 @@
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.IO;
++using System.Linq;
++using ConditioningControlPanel.Models;
++using Newtonsoft.Json;
++
++namespace ConditioningControlPanel.Services
++{
++    /// <summary>The Mod Creator form as last saved (ccp-bugs #1667). Images and Audio map slot key to file path;
++    /// SideDir names a folder under the store root with a resources tree for the side panels, written on close.</summary>
++    internal sealed class ModCreatorDraft
++    {
++        public DateTime SavedAtUtc { get; set; }
++        public ModManifest? Manifest { get; set; }
++        public Dictionary<string, string> Images { get; set; } = new();
++        public Dictionary<string, string> Audio { get; set; } = new();
++        public List<string> VoiceLines { get; set; } = new();
++        public string? SideDir { get; set; }
++    }
++
++    /// <summary>The Mod Creator's machine-local draft; the root is a seam (app: UserDataPath/mod-creator, tests: a temp
++    /// folder). Picked files stay referenced by path; only a file under the temp folder (an extracted .ccpmod, a pack
++    /// decrypt) is copied next to the draft, because those vanish when the window closes or the app exits.</summary>
++    internal sealed class ModCreatorDraftStore
++    {
++        private readonly string _volatileRoot;
++
++        public ModCreatorDraftStore(string root, string? volatileRoot = null)
++        {
++            Root = Path.GetFullPath(root);
++            _volatileRoot = Path.GetFullPath(volatileRoot ?? Path.GetTempPath());
++        }
++
++        public static ModCreatorDraftStore ForApp() => new(Path.Combine(App.UserDataPath, "mod-creator"));
++
++        public string Root { get; }
++        public string DraftPath => Path.Combine(Root, "draft.json");
++        private string ExportStampPath => Path.Combine(Root, "last-export.json");
++        private string FilesDir => Path.Combine(Root, "files");
++
++        /// <summary>A path that can disappear under the draft: inside the temp folder and not already ours.</summary>
++        public bool IsVolatile(string path) =>
++            !string.IsNullOrEmpty(path) && IsUnder(Path.GetFullPath(path), _volatileRoot) && !IsUnder(Path.GetFullPath(path), Root);
++
++        public void Save(ModCreatorDraft draft)
++        {
++            Directory.CreateDirectory(Root);
++            draft.Images = draft.Images.ToDictionary(kv => kv.Key, kv => Keep("img", kv.Key, kv.Value));
++            draft.Audio = draft.Audio.ToDictionary(kv => kv.Key, kv => Keep("audio", kv.Key, kv.Value));
++            draft.VoiceLines = draft.VoiceLines.Select(p => Keep("voice", "", p)).ToList();
++
++            var tmp = DraftPath + ".tmp";
++            File.WriteAllText(tmp, JsonConvert.SerializeObject(draft, Formatting.Indented,
++                new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore }));
++            File.Move(tmp, DraftPath, overwrite: true);
++        }
++
++        public ModCreatorDraft? Load()
++        {
++            try
++            {
++                var draft = File.Exists(DraftPath) ? JsonConvert.DeserializeObject<ModCreatorDraft>(File.ReadAllText(DraftPath)) : null;
++                return draft?.Manifest == null ? null : draft;
++            }
++            catch (Exception ex) { App.Logger?.Warning(ex, "Mod Creator: draft unreadable"); return null; }
++        }
++
++        public DateTime? LastExportUtc() =>
++            File.Exists(ExportStampPath) && DateTime.TryParse(File.ReadAllText(ExportStampPath).Trim(),
++                CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var t) ? t.ToUniversalTime() : null;
++
++        /// <summary>The draft worth offering on open: one exists and it was saved after the last successful export.</summary>
++        public ModCreatorDraft? Offer() =>
++            Load() is { } draft && (LastExportUtc() is not { } exported || draft.SavedAtUtc > exported) ? draft : null;
++
++        /// <summary>After a successful export: stamp the time and drop the draft. Copied files stay until the next
++        /// open finds no draft (<see cref="PruneIfNoDraft"/>), because the open form may still show them.</summary>
++        public void MarkExported(DateTime utc)
++        {
++            Directory.CreateDirectory(Root);
++            File.WriteAllText(ExportStampPath, utc.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture));
++            TryDelete(DraftPath);
++        }
++
++        public void Discard() { TryDelete(DraftPath); PruneIfNoDraft(); }
++
++        /// <summary>On open with no draft on disk nothing can reference the copied files: clear them.</summary>
++        public void PruneIfNoDraft()
++        {
++            if (File.Exists(DraftPath)) return;
++            TryDeleteDir(FilesDir);
++            DropSideDirsExcept(null);
++        }
++
++        public string NewSideDirName() => "side-" + Guid.NewGuid().ToString("N");
++
++        public void DropSideDirsExcept(string? keep)
++        {
++            if (!Directory.Exists(Root)) return;
++            foreach (var dir in Directory.EnumerateDirectories(Root, "side-*"))
++                if (!string.Equals(Path.GetFileName(dir), keep, StringComparison.OrdinalIgnoreCase))
++                    TryDeleteDir(dir);
++        }
++
++        private string Keep(string bucket, string key, string path)
++        {
++            if (!IsVolatile(path) || !File.Exists(path)) return path;
++            var safeKey = string.Concat(key.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c == '/' ? '_' : c));
++            var dir = Path.Combine(FilesDir, bucket, safeKey);
++            Directory.CreateDirectory(dir);
++            var dest = Path.Combine(dir, Path.GetFileName(path));
++            if (!File.Exists(dest) || new FileInfo(dest).Length != new FileInfo(path).Length)
++                File.Copy(path, dest, overwrite: true);
++            return dest;
++        }
++
++        private static bool IsUnder(string full, string root) =>
++            full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
++
++        private static void TryDelete(string path) { try { if (File.Exists(path)) File.Delete(path); } catch { } }
++        private static void TryDeleteDir(string path) { try { if (Directory.Exists(path)) Directory.Delete(path, true); } catch { } }
++    }
++}
+diff --git a/ConditioningControlPanel/Windows/ModCreatorWindow.Draft.cs b/ConditioningControlPanel/Windows/ModCreatorWindow.Draft.cs
+new file mode 100644
+index 0000000000..e96fa51b78
+--- /dev/null
++++ b/ConditioningControlPanel/Windows/ModCreatorWindow.Draft.cs
+@@ -0,0 +1,177 @@
++using System;
++using System.ComponentModel;
++using System.IO;
++using System.Linq;
++using System.Windows;
++using System.Windows.Controls;
++using System.Windows.Controls.Primitives;
++using System.Windows.Media;
++using System.Windows.Media.Animation;
++using System.Windows.Threading;
++using ConditioningControlPanel.Localization;
++using ConditioningControlPanel.Services;
++using ConditioningControlPanel.Services.Safety;
++
++namespace ConditioningControlPanel
++{
++    /// <summary>
++    /// The machine-local draft (ccp-bugs #1667). The form is saved a couple of seconds after an edit and on close;
++    /// a draft newer than the last export is offered on open by an inline strip, never a modal. While the strip is
++    /// up the old draft is held: autosave waits, and only closing with new edits replaces it.
++    /// </summary>
++    public partial class ModCreatorWindow
++    {
++        private static readonly TimeSpan DraftDebounce = TimeSpan.FromSeconds(2);
++
++        private ModCreatorDraftStore? _draftStore;
++        private DispatcherTimer? _draftTimer;
++        private ModCreatorDraft? _pendingDraft;
++        private string? _draftSideDir;
++        private bool _draftSuppress = true;
++        private bool _draftDirty;
++        private bool _changedSinceOpen;
++
++        private void InitDraft()
++        {
++            try
++            {
++                _draftStore = ModCreatorDraftStore.ForApp();
++                _draftStore.PruneIfNoDraft();
++                _pendingDraft = _draftStore.Offer();
++            }
++            catch (Exception ex) { App.Logger?.Warning(ex, "Mod Creator: draft store unavailable"); }
++
++            _draftTimer = new DispatcherTimer { Interval = DraftDebounce };
++            _draftTimer.Tick += (_, _) => { _draftTimer.Stop(); if (_pendingDraft == null) SaveDraftNow(closing: false); };
++
++            AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler((_, e) => OnFormEdited(e)), true);
++            AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler((_, e) => OnFormEdited(e)), true);
++            AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler((_, e) => OnFormEdited(e)), true);
++            AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler((_, e) => OnFormEdited(e)), true);
++            // Pick-file, add-row and remove-row buttons live in the content area too.
++            AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, e) => OnFormEdited(e)), true);
++
++            if (_pendingDraft != null)
++                ShowDraftStrip(_pendingDraft.SavedAtUtc);
++            _draftSuppress = false;
++        }
++
++        private void OnFormEdited(RoutedEventArgs e)
++        {
++            if (_draftSuppress || _draftStore == null) return;
++            if (e.OriginalSource is not Visual v || !ContentScroll.IsAncestorOf(v)) return;
++            _draftDirty = true;
++            _changedSinceOpen = true;
++            _draftTimer?.Stop();
++            _draftTimer?.Start();
++        }
++
++        protected override void OnClosing(CancelEventArgs e)
++        {
++            base.OnClosing(e);
++            if (e.Cancel) return;
++            _draftTimer?.Stop();
++            if (_changedSinceOpen) SaveDraftNow(closing: true);
++        }
++
++        /// <summary>Side panels only write a resources tree, so they are saved on close, into a fresh folder:
++        /// they may be reading from the previous one.</summary>
++        private void SaveDraftNow(bool closing)
++        {
++            if (_draftStore == null || (!_draftDirty && !closing)) return;
++            try
++            {
++                var draft = new ModCreatorDraft
++                {
++                    SavedAtUtc = DateTime.UtcNow,
++                    Manifest = BuildManifestFromForm(),
++                    Images = _imageSlots.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value!),
++                    Audio = _audioSlots.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value!),
++                    VoiceLines = _voiceLines.Select(v => v.FilePath).ToList(),
++                    SideDir = _draftSideDir,
++                };
++                if (closing)
++                {
++                    var side = _draftStore.NewSideDirName();
++                    WriteSideFilesTo(Path.Combine(_draftStore.Root, side, "resources"));
++                    draft.SideDir = side;
++                }
++                _draftStore.Save(draft);
++                if (closing) _draftStore.DropSideDirsExcept(draft.SideDir);
++                _draftDirty = false;
++            }
++            catch (Exception ex) { App.Logger?.Warning(ex, "Mod Creator: draft save failed"); }
++        }
++
++        private void OnDraftExported()
++        {
++            _draftTimer?.Stop();
++            _draftDirty = false;
++            _changedSinceOpen = false;
++            try { _draftStore?.MarkExported(DateTime.UtcNow); } catch (Exception ex) { App.Logger?.Warning(ex, "Mod Creator: draft clear failed"); }
++            if (_pendingDraft != null) { _pendingDraft = null; HideDraftStrip(); }
++        }
++
++        private void BtnDraftRestore_Click(object sender, RoutedEventArgs e)
++        {
++            var draft = _pendingDraft;
++            if (draft?.Manifest == null || _draftStore == null) return;
++            _draftSuppress = true;
++            try
++            {
++                StopAudioPreview();
++                ResetForm();
++                PopulateFromManifest(draft.Manifest);
++                foreach (var (key, path) in draft.Images)
++                    if (_imageSlots.ContainsKey(key) && File.Exists(path)) SetImageSlot(key, path, validate: false);
++                foreach (var (key, path) in draft.Audio)
++                    if (_audioSlots.ContainsKey(key) && File.Exists(path)) SetAudioSlot(key, path);
++                foreach (var path in draft.VoiceLines.Where(File.Exists))
++                    AddVoiceLineRow(path);
++                if (!string.IsNullOrEmpty(draft.SideDir))
++                {
++                    var resources = Path.Combine(_draftStore.Root, draft.SideDir, "resources");
++                    if (Directory.Exists(resources)) LoadSideFilesFrom(resources);
++                }
++                _draftSideDir = draft.SideDir;
++                NavigateToSection("info");
++                UpdateStatusBar();
++                TxtStatus.Text = Loc.Get("mod_draft_restored");
++            }
++            catch (Exception ex) { App.Logger?.Warning(ex, "Mod Creator: draft restore failed"); }
++            finally { _draftSuppress = false; }
++            _pendingDraft = null;
++            HideDraftStrip();
++        }
++
++        private void BtnDraftDiscard_Click(object sender, RoutedEventArgs e)
++        {
++            try { _draftStore?.Discard(); } catch (Exception ex) { App.Logger?.Warning(ex, "Mod Creator: draft discard failed"); }
++            _pendingDraft = null;
++            HideDraftStrip();
++        }
++
++        // IN: fade + drop 8 px. OUT: the reverse, then collapse. Motion Off shows and hides at once.
++        private void ShowDraftStrip(DateTime savedAtUtc)
++        {
++            TxtDraftStrip.Text = Loc.GetF("mod_draft_strip", savedAtUtc.ToLocalTime().ToString("g"));
++            SlideDraftStrip(show: true);
++        }
++
++        private void HideDraftStrip() { if (DraftStrip.Visibility == Visibility.Visible) SlideDraftStrip(show: false); }
++
++        private void SlideDraftStrip(bool show)
++        {
++            DraftStrip.BeginAnimation(OpacityProperty, null);
++            DraftStripShift.BeginAnimation(TranslateTransform.YProperty, null);
++            DraftStrip.Visibility = show || MotionFx.AllowTransitions ? Visibility.Visible : Visibility.Collapsed;
++            if (!MotionFx.AllowTransitions) return;
++            var span = TimeSpan.FromMilliseconds(show ? GentleVisuals.RiseMs(220) : GentleVisuals.FadeMs(180));
++            var fade = new DoubleAnimation(show ? 0 : 1, show ? 1 : 0, span);
++            if (!show) fade.Completed += (_, _) => DraftStrip.Visibility = Visibility.Collapsed;
++            DraftStrip.BeginAnimation(OpacityProperty, fade);
++            DraftStripShift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(show ? -8 : 0, show ? 0 : -8, span)
++                { EasingFunction = new CubicEase { EasingMode = show ? EasingMode.EaseOut : EasingMode.EaseIn } });
++        }
++    }
++}
+diff --git a/ConditioningControlPanel/Windows/ModCreatorWindow.xaml b/ConditioningControlPanel/Windows/ModCreatorWindow.xaml
+index 41da8a603c..fc1e7150bc 100644
+--- a/ConditioningControlPanel/Windows/ModCreatorWindow.xaml
++++ b/ConditioningControlPanel/Windows/ModCreatorWindow.xaml
+@@ -166,10 +166,34 @@
+                 </Border>
+ 
+                 <!-- Content Area -->
+-                <ScrollViewer Grid.Column="1" x:Name="ContentScroll"
+-                              VerticalScrollBarVisibility="Auto" Padding="20,10,20,10">
+-                    <StackPanel x:Name="ContentPanel"/>
+-                </ScrollViewer>
++                <DockPanel Grid.Column="1">
++                    <!-- Restore draft strip (ccp-bugs #1667): shown on open when a draft is newer than the last export -->
++                    <Border x:Name="DraftStrip" DockPanel.Dock="Top" Visibility="Collapsed"
++                            Background="#2E2A4A" BorderBrush="{DynamicResource PinkBrush}" BorderThickness="1"
++                            CornerRadius="8" Margin="20,10,20,0" Padding="14,8">
++                        <Border.RenderTransform>
++                            <TranslateTransform x:Name="DraftStripShift"/>
++                        </Border.RenderTransform>
++                        <Grid>
++                            <Grid.ColumnDefinitions>
++                                <ColumnDefinition Width="*"/>
++                                <ColumnDefinition Width="Auto"/>
++                            </Grid.ColumnDefinitions>
++                            <TextBlock x:Name="TxtDraftStrip" Foreground="White" FontSize="13"
++                                       TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0"/>
++                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
++                                <Button x:Name="BtnDraftRestore" Content="{loc:Str btn_mod_draft_restore}"
++                                        Style="{StaticResource ActionButton}" Click="BtnDraftRestore_Click" Margin="0,0,8,0"/>
++                                <Button x:Name="BtnDraftDiscard" Content="{loc:Str btn_mod_draft_discard}"
++                                        Style="{StaticResource SecondaryButton}" Click="BtnDraftDiscard_Click"/>
++                            </StackPanel>
++                        </Grid>
++                    </Border>
++                    <ScrollViewer x:Name="ContentScroll"
++                                  VerticalScrollBarVisibility="Auto" Padding="20,10,20,10">
++                        <StackPanel x:Name="ContentPanel"/>
++                    </ScrollViewer>
++                </DockPanel>
+             </Grid>
+ 
+             <!-- Bottom Bar -->
+diff --git a/ConditioningControlPanel/Windows/ModCreatorWindow.xaml.cs b/ConditioningControlPanel/Windows/ModCreatorWindow.xaml.cs
+index 7c77c499cc..6fbf359d11 100644
+--- a/ConditioningControlPanel/Windows/ModCreatorWindow.xaml.cs
++++ b/ConditioningControlPanel/Windows/ModCreatorWindow.xaml.cs
+@@ -216,6 +216,7 @@ public ModCreatorWindow(bool startWithTutorial = false)
+             LoadActiveModAsPreset();
+             NavigateToSection("info");
+             UpdateStatusBar();
++            InitDraft();
+ 
+             if (_startWithTutorial)
+             {
+@@ -2571,6 +2572,7 @@ private void BtnExport_Click(object sender, RoutedEventArgs e)
+                 // Cleanup temp
+                 try { Directory.Delete(tempDir, recursive: true); } catch { }
+ 
++                OnDraftExported();
+                 TxtStatus.Text = Loc.GetF("mod_exported_filename", Path.GetFileName(sfd.FileName));
+                 MessageBox.Show(Loc.GetF("msg_mod_exported_successfully", sfd.FileName), Loc.Get("title_export_complete"),
+                     MessageBoxButton.OK, MessageBoxImage.Information);
+@@ -2656,6 +2658,15 @@ private void BtnReset_Click(object sender, RoutedEventArgs e)
+                 Loc.Get("title_confirm_reset"), MessageBoxButton.YesNo, MessageBoxImage.Warning);
+             if (result != MessageBoxResult.Yes) return;
+ 
++            ResetForm();
++            NavigateToSection("info");
++            UpdateStatusBar();
++            TxtStatus.Text = Loc.Get("label_reset_to_defaults");
++        }
++
++        /// <summary>Clears every field and slot to the defaults. Shared by Reset and the draft restore.</summary>
++        private void ResetForm()
++        {
+             // Clear all fields
+             SetTextBoxValue(_txtModName, "");
+             SetTextBoxValue(_txtAuthor, "");
+@@ -2718,9 +2729,18 @@ private void BtnReset_Click(object sender, RoutedEventArgs e)
+             ClearAdvancedSection();
+             ClearSideFileState();
+ 
+-            NavigateToSection("info");
+-            UpdateStatusBar();
+-            TxtStatus.Text = Loc.Get("label_reset_to_defaults");
++            // Messages, browser, custom avatar sets: a restored draft must not inherit these from the active mod.
++            foreach (var tb in new[] { _txtAttentionFail, _txtAttentionMercy, _txtBubbleRetry, _txtAttentionTroll, _txtGazeCorrect,
++                _txtQuizTrickQuestion, _txtQuizTrickAnswer, _txtQuizPraise, _txtQuizObedienceQuestion,
++                _txtQuizPraiseHeardQuestion, _txtMarqueeBanner, _txtBrowserUrl, _txtBrowserSiteName })
++                SetTextBoxValue(tb, "");
++            _loadedMessages = null;
++            if (_chkShowBambiCloud != null) _chkShowBambiCloud.IsChecked = true;
++            _videoLinks.Clear();
++            _videoLinksPanel?.Children.Clear();
++            foreach (var cs in _customAvatarSets) _avatarSetsParent?.Children.Remove(cs.Container);
++            _customAvatarSets.Clear();
++            foreach (var (setNum, cb) in _avatarSetCheckboxes) { cb.IsChecked = true; ToggleAvatarSet(setNum, true); }
+         }
+ 
+         // ─── Status Bar ──────────────────────────────────────────
+diff --git a/Tests/ConditioningControlPanel.Tests/ModCreatorDraftStoreTests.cs b/Tests/ConditioningControlPanel.Tests/ModCreatorDraftStoreTests.cs
+new file mode 100644
+index 0000000000..42a548e044
+--- /dev/null
++++ b/Tests/ConditioningControlPanel.Tests/ModCreatorDraftStoreTests.cs
+@@ -0,0 +1,111 @@
++using System;
++using System.Collections.Generic;
++using System.IO;
++using ConditioningControlPanel.Models;
++using ConditioningControlPanel.Services;
++using Xunit;
++
++namespace ConditioningControlPanel.Tests;
++
++/// <summary>ccp-bugs #1667: the Mod Creator draft. Every test runs in its own temp folder, never the real user data.</summary>
++public sealed class ModCreatorDraftStoreTests : IDisposable
++{
++    private readonly string _dir = Path.Combine(Path.GetTempPath(), "ccp-modcreator-draft-tests", Guid.NewGuid().ToString("N"));
++    private string Volatile => Path.Combine(_dir, "volatile");
++    private string Kept => Path.Combine(_dir, "kept");
++    private static readonly DateTime T0 = new(2026, 11, 22, 9, 0, 0, DateTimeKind.Utc);
++
++    public ModCreatorDraftStoreTests() { Directory.CreateDirectory(Volatile); Directory.CreateDirectory(Kept); }
++    public void Dispose() { try { Directory.Delete(_dir, true); } catch { } }
++
++    private ModCreatorDraftStore NewStore() => new(Path.Combine(_dir, "store"), Volatile);
++
++    private static ModCreatorDraft Draft(DateTime savedAt) => new()
++    {
++        SavedAtUtc = savedAt,
++        Manifest = new ModManifest { Name = "VIP", Author = "someone",
++            TextReplacements = new Dictionary<string, string> { ["good girl"] = "good pet" } },
++    };
++
++    private static string MakeFile(string root, string name, string text)
++    {
++        var path = Path.Combine(root, name);
++        File.WriteAllText(path, text);
++        return path;
++    }
++
++    [Fact]
++    public void A_draft_round_trips_keeping_stable_paths_and_copying_temp_ones()
++    {
++        var store = NewStore();
++        var stable = MakeFile(Kept, "logo.png", "logo");
++        var temp = MakeFile(Volatile, "bubble.png", "art");
++        var voice = MakeFile(Volatile, "line1.mp3", "voice");
++        var draft = Draft(T0);
++        draft.Images["logo.png"] = stable;
++        draft.Images["bubble.png"] = temp;
++        draft.VoiceLines.Add(voice);
++        store.Save(draft);
++        File.Delete(temp);
++        File.Delete(voice);
++
++        var back = NewStore().Load()!;
++        Assert.Equal("VIP", back.Manifest!.Name);
++        Assert.Equal("good pet", back.Manifest.TextReplacements!["good girl"]);
++        Assert.Equal(T0, back.SavedAtUtc.ToUniversalTime());
++        Assert.Equal(stable, back.Images["logo.png"]);
++        Assert.StartsWith(store.Root, back.Images["bubble.png"], StringComparison.OrdinalIgnoreCase);
++        Assert.Equal("art", File.ReadAllText(back.Images["bubble.png"]));
++        Assert.Equal("voice", File.ReadAllText(back.VoiceLines[0]));
++        Assert.False(store.IsVolatile(Path.Combine(Volatile + "-sibling", "a.png")));
++    }
++
++    [Fact]
++    public void A_draft_is_offered_only_when_newer_than_the_last_export_and_export_deletes_it()
++    {
++        var store = NewStore();
++        Assert.Null(store.Offer());
++        store.Save(Draft(T0));
++        Assert.NotNull(store.Offer());
++
++        store.MarkExported(T0.AddMinutes(5));
++        Assert.False(File.Exists(store.DraftPath));
++        Assert.Null(store.Offer());
++        Assert.Equal(T0.AddMinutes(5), store.LastExportUtc());
++
++        store.Save(Draft(T0.AddMinutes(1))); // older than the export
++        Assert.Null(store.Offer());
++        store.Save(Draft(T0.AddMinutes(10)));
++        Assert.NotNull(store.Offer());
++    }
++
++    [Fact]
++    public void Copied_files_go_on_discard_or_on_an_open_that_finds_no_draft()
++    {
++        var store = NewStore();
++        var draft = Draft(T0);
++        draft.Audio["sounds/bubble_pop.mp3"] = MakeFile(Volatile, "pop.mp3", "pop");
++        store.Save(draft);
++        var copy = store.Load()!.Audio["sounds/bubble_pop.mp3"];
++        var keepSide = store.NewSideDirName();
++        var oldSide = store.NewSideDirName();
++        Directory.CreateDirectory(Path.Combine(store.Root, keepSide));
++        Directory.CreateDirectory(Path.Combine(store.Root, oldSide));
++
++        store.DropSideDirsExcept(keepSide);
++        Assert.True(Directory.Exists(Path.Combine(store.Root, keepSide)));
++        Assert.False(Directory.Exists(Path.Combine(store.Root, oldSide)));
++
++        store.PruneIfNoDraft();
++        Assert.True(File.Exists(copy));
++        store.MarkExported(T0.AddMinutes(1));
++        Assert.True(File.Exists(copy)); // the open form may still show it
++        store.PruneIfNoDraft();
++        Assert.False(File.Exists(copy));
++        Assert.False(Directory.Exists(Path.Combine(store.Root, keepSide)));
++
++        store.Save(Draft(T0.AddMinutes(2)));
++        store.Discard();
++        Assert.Null(store.Load());
++    }
++}

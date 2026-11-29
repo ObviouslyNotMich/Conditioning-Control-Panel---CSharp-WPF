@@ -1,0 +1,217 @@
+commit 1d6b12dcdba82a159f5ccc301045f9dc1507a1df
+Author: review <review@local>
+Date:   Tue Nov 24 14:48:36 2026 +0100
+
+    fix(nav): the open page's crumb, pills and startup-video line follow a language switch
+    
+    The section strip writes its crumb and pills from code on navigation only,
+    and the General page writes "(random)" from code, so the page open during a
+    switch kept the old language until you moved. MainWindow now relabels the
+    strip and title for the tab on screen on LanguageChanged (SectionTabStrip
+    .Relabel forgets the built pills and crumb), and the General page rewrites
+    its startup-video line while loaded.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/ConditioningControlPanel/Controls/NavRail/SectionTabStrip.xaml.cs b/ConditioningControlPanel/Controls/NavRail/SectionTabStrip.xaml.cs
+index 9b0955a12..9449a38d5 100644
+--- a/ConditioningControlPanel/Controls/NavRail/SectionTabStrip.xaml.cs
++++ b/ConditioningControlPanel/Controls/NavRail/SectionTabStrip.xaml.cs
+@@ -657,6 +657,17 @@ namespace ConditioningControlPanel.Controls.NavRail
+             SizeChanged += (_, _) => PositionFill(animate: false);
+         }
+ 
++        /// <summary>
++        /// A language switch: forget the built pills and crumb, so the next <see cref="Show"/> writes
++        /// them again in the new language (they are set from code once per section).
++        /// </summary>
++        public void Relabel()
++        {
++            CrumbSep.Text = SafeLoc("nav_crumb_sep", "›");
++            _section = null;
++            _crumbKey = null;
++        }
++
+         internal string? Section => _section;
+         internal string? ActivePillKey => _activePill;
+         internal IReadOnlyList<string> PillKeys => _pills.Select(p => p.Tab.Key).ToArray();
+diff --git a/ConditioningControlPanel/MainWindow/MainWindow.SectionChrome.cs b/ConditioningControlPanel/MainWindow/MainWindow.SectionChrome.cs
+index 21420d5b7..34908ba3f 100644
+--- a/ConditioningControlPanel/MainWindow/MainWindow.SectionChrome.cs
++++ b/ConditioningControlPanel/MainWindow/MainWindow.SectionChrome.cs
+@@ -136,6 +136,29 @@ namespace ConditioningControlPanel
+             }
+         }
+ 
++        /// <summary>
++        /// A language switch with a page open: the crumb, the pills and the window title are written
++        /// from code on navigation only, so write them again for the tab on screen (7.4 desk run: the
++        /// Settings crumb stayed German under a Japanese page). Nothing else of a navigation runs.
++        /// </summary>
++        private void RelabelSectionChrome()
++        {
++            try
++            {
++                if (SectionStrip == null || string.IsNullOrEmpty(_navCurrentTab)) return;
++                var tab = _navCurrentTab!;
++                var section = NavSections.SectionForTab(tab);
++                string? pageLabel = section == NavSections.Settings ? CurrentSettingsSectionLabel() : null;
++                SectionStrip.Relabel();
++                SectionStrip.Show(section, tab, pageLabel);
++                UpdateNavTitle(section, tab, pageLabel);
++            }
++            catch (Exception ex)
++            {
++                App.Logger?.Debug("RelabelSectionChrome failed: {E}", ex.Message);
++            }
++        }
++
+         /// <summary>The page wash's top-left alpha (about 14%) and its hue line's (about 35%).</summary>
+         internal const byte SectionWashAlpha = 0x24, SectionWashLineAlpha = 0x59;
+ 
+@@ -219,6 +242,9 @@ namespace ConditioningControlPanel
+             if (_sectionStripWired || SectionStrip == null) return;
+             _sectionStripWired = true;
+ 
++            // MainWindow lives as long as the app, so one subscription for its life.
++            LocalizationManager.Instance.LanguageChanged += (_, _) =>
++                Dispatcher.BeginInvoke(new Action(RelabelSectionChrome));
+             SectionStrip.TabRequested += OnSectionPillChosen;
+             // Right-click on a pill pins or unpins it to the Home Favourites column, as the rail
+             // rows always did. Only pills with a Ctrl+K row are pinnable (a chip opens a row).
+diff --git a/ConditioningControlPanel/Views/Controls/AppSettings/GeneralSettingsSection.xaml.cs b/ConditioningControlPanel/Views/Controls/AppSettings/GeneralSettingsSection.xaml.cs
+index 5be1c362e..521a3798e 100644
+--- a/ConditioningControlPanel/Views/Controls/AppSettings/GeneralSettingsSection.xaml.cs
++++ b/ConditioningControlPanel/Views/Controls/AppSettings/GeneralSettingsSection.xaml.cs
+@@ -35,6 +35,27 @@ namespace ConditioningControlPanel.Views.Controls.AppSettingsSections
+         public GeneralSettingsSection()
+         {
+             InitializeComponent();
++            // The startup-video line is written from code, so a language switch with this page open
++            // writes it again (7.4 desk run: "(Zufällig)" stayed under a Japanese page).
++            EventHandler relabel = (_, _) => Dispatcher.BeginInvoke(new Action(RelabelStartupVideo));
++            Loaded += (_, _) =>
++            {
++                Localization.LocalizationManager.Instance.LanguageChanged -= relabel;
++                Localization.LocalizationManager.Instance.LanguageChanged += relabel;
++            };
++            Unloaded += (_, _) => Localization.LocalizationManager.Instance.LanguageChanged -= relabel;
++        }
++
++        /// <summary>The startup-video line in the current language: the file's name, or "(random)".</summary>
++        internal static string StartupVideoText(string? path)
++            => string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)
++                ? Localization.Loc.Get("label_random")
++                : System.IO.Path.GetFileName(path);
++
++        internal void RelabelStartupVideo()
++        {
++            try { TxtStartupVideo.Text = StartupVideoText(App.Settings?.Current?.StartupVideoPath); }
++            catch (Exception ex) { App.Logger?.Debug("GeneralSettingsSection.RelabelStartupVideo: {E}", ex.Message); }
+         }
+ 
+         private MainWindow? Main => Window.GetWindow(this) as MainWindow
+diff --git a/Tests/ConditioningControlPanel.Tests/OpenPageRelabelTests.cs b/Tests/ConditioningControlPanel.Tests/OpenPageRelabelTests.cs
+new file mode 100644
+index 000000000..79fd11d54
+--- /dev/null
++++ b/Tests/ConditioningControlPanel.Tests/OpenPageRelabelTests.cs
+@@ -0,0 +1,98 @@
++using System.IO;
++using System.Linq;
++using System.Windows;
++using System.Windows.Controls;
++using ConditioningControlPanel.Controls.NavRail;
++using ConditioningControlPanel.Localization;
++using ConditioningControlPanel.Models;
++using ConditioningControlPanel.Services.UI;
++using ConditioningControlPanel.Views.Controls.AppSettingsSections;
++using Xunit;
++
++namespace ConditioningControlPanel.Tests;
++
++/// <summary>
++/// 7.4 review (wave 6, item 3, second desk run): the page that is OPEN during a language switch kept
++/// its breadcrumb ("Einstellungen › Allgemein" under a Japanese Settings page) and the Startup Video
++/// "(random)" line in the old language until the next navigation: both are written from code. The
++/// strip now forgets what it built and MainWindow shows it again on LanguageChanged; the General page
++/// rewrites its startup-video line.
++/// </summary>
++[Collection(CompanionWpfRenderCollection.Name)]
++public class OpenPageRelabelTests
++{
++    private static SectionTabStrip Strip(string section, string tab)
++    {
++        var strip = new SectionTabStrip { MotionOverride = MotionLevel.Off, Width = 1480 };
++        strip.Show(section, tab);
++        strip.Measure(new Size(1480, 200));
++        strip.Arrange(new Rect(0, 0, 1480, strip.DesiredSize.Height));
++        return strip;
++    }
++
++    private static string Section(string key) => Loc.Get(NavSections.Find(key)!.LabelKey);
++
++    private static string PillText(SectionTabStrip strip)
++        => string.Join("|", strip.PillKeys.Select(k => strip.PillFor(k))
++            .SelectMany(p => RowsRender.Descendants(p!).OfType<TextBlock>()).Select(t => t.Text));
++
++    [Fact]
++    public void A_language_switch_relabels_the_open_pages_crumb_and_pills()
++    {
++        WpfRenderHarness.OnStaThread(() => RowsRender.InLanguage("en", () =>
++        {
++            var section = NavSections.Order.First(s => s.Key != NavSections.Home && NavStripRules.ShowsHeader(s.Key)).Key;
++            var tab = NavSections.DefaultTab(section)!;
++            var strip = Strip(section, tab);
++            string english = strip.CrumbText;
++            string englishPills = PillText(strip);
++            Assert.StartsWith(Section(section), english);
++
++            RowsRender.InLanguage("de", () =>
++            {
++                // Nothing calls Show on a language switch, so the crumb stays as built (the desk bug);
++                // and Show alone keeps the pills of the section it built them for.
++                Assert.Equal(english, strip.CrumbText);
++                strip.Show(section, tab);
++                Assert.Equal(englishPills, PillText(strip));
++
++                strip.Relabel();
++                strip.Show(section, tab);
++                Assert.StartsWith(Section(section), strip.CrumbText);
++                Assert.NotEqual(english, strip.CrumbText);
++                Assert.NotEqual(englishPills, PillText(strip));
++                return 0;
++            });
++            return 0;
++        }));
++    }
++
++    [Fact]
++    public void The_startup_video_line_follows_the_language()
++    {
++        RowsRender.InLanguage("de", () =>
++        {
++            Assert.Equal(Loc.Get("label_random"), GeneralSettingsSection.StartupVideoText(null));
++            Assert.Equal(Loc.Get("label_random"), GeneralSettingsSection.StartupVideoText(@"C:\no\such\clip.mp4"));
++            return 0;
++        });
++        var file = Path.GetTempFileName();
++        try { Assert.Equal(Path.GetFileName(file), GeneralSettingsSection.StartupVideoText(file)); }
++        finally { File.Delete(file); }
++    }
++
++    [Fact]
++    public void MainWindow_relabels_the_open_page_on_a_language_switch()
++    {
++        var dir = new DirectoryInfo(System.AppContext.BaseDirectory);
++        while (dir != null && !Directory.Exists(Path.Combine(dir.FullName, "ConditioningControlPanel", "Localization")))
++            dir = dir.Parent;
++        Assert.NotNull(dir);
++        var app = Path.Combine(dir!.FullName, "ConditioningControlPanel");
++        var chrome = File.ReadAllText(Path.Combine(app, "MainWindow", "MainWindow.SectionChrome.cs"));
++        Assert.Contains("LanguageChanged += (_, _) =>", chrome);
++        Assert.Contains("Dispatcher.BeginInvoke(new Action(RelabelSectionChrome))", chrome);
++        var general = File.ReadAllText(Path.Combine(app, "Views", "Controls", "AppSettings", "GeneralSettingsSection.xaml.cs"));
++        Assert.Contains("Dispatcher.BeginInvoke(new Action(RelabelStartupVideo))", general);
++    }
++}
