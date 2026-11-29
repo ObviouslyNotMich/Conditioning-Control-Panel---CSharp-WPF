@@ -88,6 +88,7 @@ namespace ConditioningControlPanel.Services
         private readonly Func<IReadOnlyList<string>> _library;
         private readonly Random _random = new();
         private Queue<string> _queue = new();
+        private IReadOnlyList<string> _localFillPool = Array.Empty<string>();
         private ITimer? _scheduler, _preroll, _bubbleWait, _cascadeDefer;
         private bool _deferIsReplay;   // the held request carries a verdict replay: dropping it must run AfterEnd
         private bool _waitEndsRun;     // the bubble-count wait carries a verdict replay: a failed replay must run AfterEnd
@@ -449,6 +450,12 @@ namespace ConditioningControlPanel.Services
             return Trigger(s.StrictLockEnabled, !string.IsNullOrEmpty(path) && System.IO.File.Exists(path) ? path : null,
                 silentIfEmpty: true, freezeBeforePreroll: !s.AttentionChecksEnabled);
         }
+
+        /// <summary>WPF VideoService.FloatingInstances.cs:882: Test while a floating video plays adds or
+        /// replaces one window without prompting; false for a full-screen or strict video.</summary>
+        public bool TryAddFloatingTestVideo() =>
+            _playing && !IsStrict && _host.IsFloating(IsStrict) && _host.IsFloating(CoreSettings.Current.StrictLockEnabled)
+            && _host.TryFloatingTrigger(userInitiated: true);
 
         /// <summary>WPF TriggerVideo -> PlayVideo for every other caller: pick a clip, stop the flash, and show it
         /// after the pre-roll. True also means accepted/held behind a cascade, the feed or a bubble-count round;
@@ -917,21 +924,27 @@ namespace ConditioningControlPanel.Services
             PackVideos?.ResetShuffle();
         }
 
+        /// <summary>WPF _localFillPool: enabled local clips from the last refill, for "Fill the minimum with other videos".</summary>
+        internal IReadOnlyList<string> LocalFillPool => _localFillPool.Count > 0 ? _localFillPool : _library();
+
         /// <summary>WPF GetNextVideo, local half: a shuffled queue refilled when it runs dry.</summary>
         internal string? PickNext()
         {
+            var s = CoreSettings.Current;
             if (_queue.Count == 0)
             {
                 var enabled = _library();
-                var kept = KeepByLength(enabled, CoreSettings.Current.VideoMinDurationSeconds,
-                    CoreSettings.Current.VideoMaxDurationSeconds, DurationOf);
+                _localFillPool = enabled;
+                var loopOrFill = s.MandatoryVideoLoopShortClips || s.MandatoryVideoFillShortWithOthers;
+                var floating = _host.IsFloating(s.StrictLockEnabled);
+                var kept = KeepByLength(enabled, s.VideoMinDurationSeconds,
+                    s.VideoMaxDurationSeconds, DurationOf, loopOrFill, floating);
                 LastFunnelEnabled = enabled.Count;   // WPF _lastFunnelEnabled / _lastFunnelDuration (#1352)
                 LastFunnelDuration = kept.Count;
                 _queue = new Queue<string>(kept.OrderBy(_ => _random.Next()));
             }
             // WPF GetNextVideo (VideoService.cs:7981-8005): try the ready remote pool first,
             // with the selected source and share; an empty pool falls back to local/pack.
-            var s = CoreSettings.Current;
             var localEmpty = _queue.Count == 0 && (PackVideos?.Count ?? 0) == 0;
             KickRemotePrefetch();
             if (RemoteAllowed(s) && VideoSelectionRules.WantsRemote(localEmpty, s.MediaSource, s.RemoteMediaRatio, _random)
@@ -1065,13 +1078,15 @@ namespace ConditioningControlPanel.Services
         public int LastFunnelEnabled { get; private set; } = -1;
         public int LastFunnelDuration { get; private set; } = -1;
 
-        /// <summary>WPF RefillVideoQueues' duration filter: drop clips shorter than <paramref name="min"/> (0 = unset).
+        /// <summary>WPF RefillVideoQueues' duration filter: drop clips shorter than <paramref name="min"/> (0 = unset),
+        /// except while "Loop short videos" or "Fill the minimum with other videos" applies (VideoMinLoop.FilterDropsShortClip).
         /// The maximum cuts playback rather than dropping long clips from the slice pool. A clip with no cached length is kept
         /// (fall open; <paramref name="durationOf"/> starts its parse for the next refill).</summary>
-        public static List<string> KeepByLength(IReadOnlyList<string> files, int min, int max, Func<string, double?>? durationOf)
+        public static List<string> KeepByLength(IReadOnlyList<string> files, int min, int max, Func<string, double?>? durationOf,
+            bool loopOrFill = false, bool floating = false)
         {
             if (min <= 0 || durationOf == null) return files.ToList();
-            return files.Where(f => durationOf(f) is not double d || d >= min).ToList();
+            return files.Where(f => durationOf(f) is not double d || !Video.VideoMinLoop.FilterDropsShortClip(loopOrFill, min, floating, d)).ToList();
         }
 
         /// <summary>WPF RefillVideoQueues' local walk: assets/videos, recursive, supported extensions,

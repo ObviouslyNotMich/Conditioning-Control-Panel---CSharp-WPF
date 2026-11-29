@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 const source = readFileSync(process.env.CCP_BROWSER_SCRIPT_SOURCE || new URL('../../CCP.Avalonia/Platform/BrowserVideoSurface.cs', import.meta.url), 'utf8');
 const script = source.slice(source.indexOf('"""') + 3, source.lastIndexOf('"""'));
-function page(play = () => Promise.resolve(), primary = true, paused = false) {
+function page(play = () => Promise.resolve(), primary = true, paused = false, extra = {}) {
   let now = 0, nextId = 0;
   const timers = new Map(), messages = [], listeners = new Map();
   const video = { paused: false, ended: false, currentTime: 0, play, pause() { this.paused = true; } };
@@ -14,7 +14,7 @@ function page(play = () => Promise.resolve(), primary = true, paused = false) {
     return id;
   };
   new Function('c', 'document', 'window', 'performance', 'setTimeout', 'setInterval', 'clearInterval', script)(
-    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused },
+    { url: 'http://localhost/video.mp4', volume: primary ? 0.5 : 0, id: 'test', primary, paused, ...extra },
     { body: { replaceChildren() {} }, createElement: () => video },
     window,
     { now: () => now }, (f, ms) => schedule(f, ms, false), (f, ms) => schedule(f, ms, true), id => timers.delete(id));
@@ -148,3 +148,60 @@ test('a page loaded under a host pause stays paused until resumed', () => {
   p.controls.resume();
   assert.equal(plays, 1);
 });
+
+test('fillUrls plays planned clips in order until loopUntilMs and posts one ended', () => {
+  let plays = 0;
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false,
+    { loopUntilMs: 15000, fillUrls: ['http://localhost/b.mp4', 'http://localhost/c.mp4'] });
+  p.video.duration = 6;
+  p.video.onloadedmetadata();
+  p.video.onplaying();
+  p.video.currentTime = 6;
+  p.video.played = { length: 1, start: () => 0, end: () => 6 };
+  p.video.onended();
+  assert.equal(p.video.src, 'http://localhost/b.mp4');
+  assert.equal(plays, 2);
+  assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+
+  // Fill clip metadata does not overwrite the first clip's meta; time accumulates playedMs.
+  p.video.duration = 7;
+  p.video.onloadedmetadata();
+  assert.equal(p.messages.filter(m => m.type === 'meta').length, 1);
+  p.video.currentTime = 4;
+  p.video.ontimeupdate();
+  assert.equal(p.messages.at(-1).playedMs, 10000);
+
+  p.video.currentTime = 7;
+  p.video.onended();
+  assert.equal(p.video.src, 'http://localhost/c.mp4');
+  assert.equal(plays, 3);
+  assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+
+  p.video.currentTime = 5;
+  p.video.onended();
+  assert.equal(p.messages.filter(m => m.type === 'ended').length, 1);
+});
+
+test('loopUntilMs with empty fillUrls replays the clip in place until the minimum is reached', () => {
+  let plays = 0;
+  const p = page(() => { plays++; return Promise.resolve(); }, true, false,
+    { loopUntilMs: 12000, fillUrls: [] });
+  p.video.onplaying();
+  p.video.currentTime = 5;
+  p.video.played = { length: 1, start: () => 0, end: () => 5 };
+  p.video.onended();
+  assert.equal(p.video.currentTime, 0);
+  assert.equal(plays, 2);
+  assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+
+  p.video.currentTime = 5;
+  p.video.onended();
+  assert.equal(p.video.currentTime, 0);
+  assert.equal(plays, 3);
+  assert.equal(p.messages.filter(m => m.type === 'ended').length, 0);
+
+  p.video.currentTime = 5;
+  p.video.onended();
+  assert.equal(p.messages.filter(m => m.type === 'ended').length, 1);
+});
+

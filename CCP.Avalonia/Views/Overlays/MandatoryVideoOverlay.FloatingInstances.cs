@@ -9,9 +9,11 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using ConditioningControlPanel.Avalonia.Controls;
 using ConditioningControlPanel.Avalonia.Platform;
 using ConditioningControlPanel.Services;
 using ConditioningControlPanel.Services.Video;
+using ConditioningControlPanel.Services.Video.Floating;
 using LibVLCSharp.Shared;
 using Serilog;
 
@@ -42,6 +44,8 @@ internal sealed partial class MandatoryVideoOverlay
 
     /// <summary>Joined windows, oldest first; the run's own clip is older than all of them. UI thread only.</summary>
     private readonly List<FloatingInstance> _floaters = new();
+    private readonly Dictionary<Window, Action> _vanishing = new();
+    private bool _spareVanishing;
     private readonly FloatingAudioFocus<Window> _audioFocus = new();
 
     internal IReadOnlyList<FloatingInstance> Floaters => _floaters;
@@ -177,7 +181,7 @@ internal sealed partial class MandatoryVideoOverlay
                     _refreshFloating?.Invoke();
                 });
                 // Never torn down on LibVLC's own thread.
-                player.EndReached += (_, _) => Dispatcher.UIThread.Post(() => CloseInstance(f, "clip ended", watchedToEnd: true));
+                player.EndReached += (_, _) => Dispatcher.UIThread.Post(() => CloseInstance(f, "clip ended", watchedToEnd: true, animate: true));
                 player.EncounteredError += (_, _) => Dispatcher.UIThread.Post(() => CloseInstance(f, "player error"));
                 f.Media = new Media(vlc, play, VideoSelectionRules.IsRemoteMediaPath(play) ? FromType.FromLocation : FromType.FromPath);
                 foreach (var option in RemoteVideoOptions.For(play)) f.Media.AddOption(option);
@@ -221,7 +225,7 @@ internal sealed partial class MandatoryVideoOverlay
         }
         SampleInstance(f);
         if (s.VideoMaxDurationSeconds > 0 && f.PlayedMs >= s.VideoMaxDurationSeconds * 1000L)
-            CloseInstance(f, "longest-video limit reached");
+            CloseInstance(f, "longest-video limit reached", animate: true);
     }
 
     private static void SampleInstance(FloatingInstance f)
@@ -259,7 +263,7 @@ internal sealed partial class MandatoryVideoOverlay
         x.Fill.InvalidateVisual();
     }
 
-    /// <summary>WPF RevealInstance (:593-617): shown, it joins the sound rotation; controls after the fade.</summary>
+    /// <summary>WPF RevealInstance (:593-617): shown, it joins the sound rotation; controls after the reveal and fade.</summary>
     private void RevealInstance(FloatingInstance f)
     {
         if (f.Closed || f.Revealed) return;
@@ -267,11 +271,18 @@ internal sealed partial class MandatoryVideoOverlay
         // WPF :613: focus first, so a window that does not take the sound is never heard when the reveal lifts its hold.
         _audioFocus.Join(f.Window, CoreSettings.Current.MandatoryVideoFloatingKeepSound);
         ApplyAudioFocus();
-        f.Surface.Reveal?.Present();
-        var w = f.Window;
-        f.Fade = new VideoReveal(_videoFadeSeconds, tick => w.RequestAnimationFrame(_ => tick()),
-            opacity => f.Surface.Picture.Opacity = opacity, () => ShowInstanceControls(f));
-        f.Fade.Start();
+        if (ControlsAllowed) WatchForLocks();
+        var animate = FloatingSpawnLook.Animates(AmbientFxCanvas.Env.Level);
+        void Revealed()
+        {
+            if (f.Closed) return;
+            var w = f.Window;
+            f.Fade = new VideoReveal(_videoFadeSeconds, tick => w.RequestAnimationFrame(_ => tick()),
+                opacity => f.Surface.Picture.Opacity = opacity, () => ShowInstanceControls(f));
+            f.Fade.Start();
+        }
+        if (f.Surface.Reveal != null) f.Surface.Reveal.Present(animate, Revealed);
+        else Revealed();
     }
 
     private void ShowInstanceControls(FloatingInstance f)
@@ -371,7 +382,7 @@ internal sealed partial class MandatoryVideoOverlay
 
     /// <summary>WPF CloseInstance (:799-860): idempotent; credits its own clip, takes nothing with it, and
     /// only the last window to go ends the run.</summary>
-    private void CloseInstance(FloatingInstance f, string reason, bool watchedToEnd = false, bool endRun = true, bool refocus = true)
+    private void CloseInstance(FloatingInstance f, string reason, bool watchedToEnd = false, bool endRun = true, bool refocus = true, bool animate = false)
     {
         if (f.Closed) return;
         f.Closed = true;
@@ -399,24 +410,53 @@ internal sealed partial class MandatoryVideoOverlay
             _audioFocus.Remove(x.Window);
             CloseGraceHost(x);
             if (_gracePaused && endRun) ShowGraceCards();   // its screen's Resume card moves to a window still up
-            x.Video.Source = null;
-            x.Fill.Source = null;
-            x.Fill.IsVisible = x.Scrim.IsVisible = false;
-            x.Reveal?.Cancel();
-            x.Window.Close();
+            x.Buttons.Row.IsVisible = false;
         }
-        f.Sink?.Free();
-        f.Sink = null;
-        f.Fill?.Dispose();
-        f.Fill = null;
+        var finished = false;
+        void Finish()
+        {
+            if (finished) return;
+            finished = true;
+            if (f.Surface is { } s)
+            {
+                _vanishing.Remove(s.Window);
+                s.Video.Source = null;
+                s.Fill.Source = null;
+                s.Fill.IsVisible = s.Scrim.IsVisible = false;
+                s.Reveal?.Cancel();
+                s.Window.Close();
+            }
+            f.Sink?.Free();
+            f.Sink = null;
+            f.Fill?.Dispose();
+            f.Fill = null;
+        }
+        var shouldAnimate = animate && f.Revealed && f.Surface?.Reveal != null && FloatingSpawnLook.Animates(AmbientFxCanvas.Env.Level);
+        if (shouldAnimate)
+        {
+            _vanishing[f.Surface!.Window] = Finish;
+            f.Surface.Reveal!.Vanish(true, Finish);
+        }
+        else Finish();
         Log.Information("VideoService: floating window closed ({Reason}), {Left} left", reason, FloatingUp);
         if (refocus) ApplyAudioFocus();
-        if (endRun && FloatingUp == 0 && Scheduler.IsPlaying) Scheduler.End();
+        if (endRun && FloatingUp == 0 && Scheduler.IsPlaying)
+        {
+            _spareVanishing = shouldAnimate;
+            try { Scheduler.End(); }
+            finally { _spareVanishing = false; }
+        }
     }
 
     /// <summary>WPF CloseFloatingInstances (:862-890): every joined window goes now. Never throws.</summary>
     private void CloseFloatingInstances(string reason)
     {
+        if (!_spareVanishing)
+            foreach (var finish in _vanishing.Values.ToList())
+            {
+                try { finish(); }
+                catch (Exception ex) { Log.Debug("VideoService: floating vanish close failed - {Error}", ex.Message); }
+            }
         foreach (var f in _floaters.ToList())
         {
             try { CloseInstance(f, reason, endRun: false, refocus: false); }

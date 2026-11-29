@@ -568,21 +568,36 @@ namespace ConditioningControlPanel.Avalonia.Views.Features
 
         private async Task TestVideoAsync()
         {
-            // WPF BtnTestVideo_Click -> TriggerVideo(userInitiated: true), after its stuck-video prompt.
-            // ponytail: WPF's second prompt ("another interaction is in progress") needs the interaction
-            // queue, which this head does not have.
+            // WPF Features/VideoFeatureControl.xaml.cs:511-560: floating Test adds/replaces without prompting;
+            // otherwise prompt to force reset a stuck video or another busy interaction before triggering.
             if (CoreEngine.Video is not { } video) return;
-            if (video.IsPlaying && video.Trigger(userInitiated: true)) return;
             if (video.IsPlaying)
             {
+                if (video.TryAddFloatingTestVideo()) return;
                 if (TopLevel.GetTopLevel(this) is not Window owner) return;
                 if (!await Dialogs.MessageDialog.ConfirmAsync(owner, "Video Playing",
                         "A video appears to be playing.\n\nIf you don't see a video, it may be stuck. Click Yes to force reset and try again.",
                         okText: "Yes", cancelText: "No")) return;
-                Serilog.Log.Warning("User requested force reset of stuck video state");
-                video.ForceCleanup();
+                Log.Warning("User requested force reset of stuck video state");
+                ForceResetVideoAndInteractions(video);
+            }
+            if (Views.Windows.LockCardWindow.InteractionBusy)
+            {
+                if (TopLevel.GetTopLevel(this) is not Window owner) return;
+                var current = Views.Windows.LockCardWindow.CurrentInteractionName;
+                if (!await Dialogs.MessageDialog.ConfirmAsync(owner, "Please Wait",
+                        $"Another interaction is in progress ({current}).\n\nIf this seems stuck, click Yes to force reset and try again.",
+                        okText: "Yes", cancelText: "No")) return;
+                ForceResetVideoAndInteractions(video);
             }
             video.Trigger(userInitiated: true);
+        }
+
+        private static void ForceResetVideoAndInteractions(Services.MandatoryVideoScheduler video)
+        {
+            video.ForceCleanup();
+            Views.Windows.MainShellWindow.Current?.EndWebVideoTakeover();
+            Views.Windows.LockCardWindow.ForceResetInteractionQueue();
         }
     }
 }
