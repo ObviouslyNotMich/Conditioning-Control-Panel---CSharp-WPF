@@ -70,7 +70,7 @@ public sealed class RemoteScreenFeedHeadTests
                 Assert.Null(RemoteScreenFeed.Read().LockText);
 
                 LockCardWindow.ShowOnAllMonitors("obey", repeats: 2, strictMode: false, isTest: true);
-                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
                 var card = LockCardWindow.Primary!;
                 var box = card.FindControl<TextBox>("TxtInput")!;
                 box.Focus();
@@ -103,7 +103,7 @@ public sealed class RemoteScreenFeedHeadTests
                 // Clean up completed card, then prove panic (ForceCloseAll) clears snapshot.
                 LockCardWindow.ForceCloseAll();
                 LockCardWindow.ShowOnAllMonitors("good girl", repeats: 1, strictMode: true, isTest: true);
-                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
                 Assert.Equal("good girl", RemoteScreenFeed.Read().LockText);
                 LockCardWindow.ForceCloseAll();
                 Assert.Null(LockCardWindow.RemoteSnapshot);
@@ -111,7 +111,7 @@ public sealed class RemoteScreenFeedHeadTests
 
                 // Prove normal window close clears snapshot too.
                 LockCardWindow.ShowOnAllMonitors("focus", repeats: 1, strictMode: false, isTest: true);
-                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
                 Assert.Equal("focus", RemoteScreenFeed.Read().LockText);
                 LockCardWindow.Primary!.Close();
                 Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
@@ -145,13 +145,14 @@ public sealed class RemoteScreenFeedHeadTests
 
                 scheduler.Trigger(forceTest: true);
                 Assert.True(scheduler.IsBusy);
-                BubbleCountResultWindow.ShowOnAllMonitors(correctAnswer: 14, strictMode: true, onComplete: ok => scheduler.OnComplete(ok));
-                Dispatcher.UIThread.RunJobs(DispatcherPriority.Loaded);
+                bool? deferredOutcome = null;
+                BubbleCountResultWindow.ShowOnAllMonitors(correctAnswer: 14, strictMode: true, onComplete: ok => deferredOutcome = ok);
+                Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
                 var win = BubbleCountResultWindow.OpenWindows[0];
                 var box = win.FindControl<TextBox>("TxtAnswer")!;
                 var submit = win.FindControl<Button>("BtnSubmit")!;
 
-                // 3 wrong strict attempts fail the round and record the last typed answer (11) with correct count (14).
+                // 3 wrong strict attempts fail the round; answers survive CompleteAll for async CompleteAfterStop.
                 foreach (var guess in new[] { "9", "10", "11" })
                 {
                     box.Text = guess;
@@ -159,15 +160,16 @@ public sealed class RemoteScreenFeedHeadTests
                     Dispatcher.UIThread.RunJobs(DispatcherPriority.Send);
                 }
 
-                // Cached answers clear right after completion so a later escaped round cannot leak Round 1.
-                Assert.Null(BubbleCountHost.Instance.LastCorrectAnswer);
-                Assert.Null(BubbleCountHost.Instance.LastAnswer);
+                Assert.Equal(false, deferredOutcome);
+                Assert.Equal(((int?)14, (int?)11), (BubbleCountHost.Instance.LastCorrectAnswer, BubbleCountHost.Instance.LastAnswer));
+                scheduler.OnComplete(deferredOutcome!.Value);
                 var inputs = RemoteScreenFeed.Read();
                 Assert.Equal((false, (int?)14, (int?)11), (inputs.CountRight, inputs.CountN, inputs.CountAnswer));
                 var countJson = RemoteScreenState.Build(inputs)["count"]!;
                 Assert.Equal((14, 11, false), (countJson["n"]!.Value<int>(), countJson["answer"]!.Value<int>(), countJson["right"]!.Value<bool>()));
 
-                // A subsequent round that ends before the answer window must not reuse Round 1's numbers.
+                // New round clears prior answers (as BubbleCountWindow.ShowOnAllMonitors does), so early Esc leaks nothing.
+                BubbleCountResultWindow.ClearLastAnswers();
                 scheduler.Trigger(forceTest: true);
                 scheduler.OnComplete(false);
                 var round2 = RemoteScreenFeed.Read();

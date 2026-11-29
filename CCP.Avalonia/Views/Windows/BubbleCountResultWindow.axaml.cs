@@ -170,6 +170,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// <summary>Remote Control v2 preview: the count being asked for and the last answer typed.</summary>
         internal static int? LastCorrectAnswer { get; private set; }
         internal static int? LastAnswer { get; private set; }
+        internal static void ClearLastAnswers() => (LastCorrectAnswer, LastAnswer) = (null, null);
 
         public static void ShowOnAllMonitors(int correctAnswer, bool strictMode, Action<bool> onComplete)
         {
@@ -458,8 +459,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
         /// </summary>
         public static void ForceCloseAll()
         {
-            LastCorrectAnswer = null;
-            LastAnswer = null;
+            ClearLastAnswers();
             foreach (var window in _allWindows.ToArray())
             {
                 window._isCompleted = true;
@@ -479,12 +479,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
             }
             _allWindows.Clear();
 
-            try { _onComplete?.Invoke(success); }
-            finally
-            {
-                LastCorrectAnswer = null;
-                LastAnswer = null;
-            }
+            _onComplete?.Invoke(success);
         }
 
         protected override void OnClosed(EventArgs e)
@@ -494,12 +489,7 @@ namespace ConditioningControlPanel.Avalonia.Views.Windows
 
             if (!_isCompleted && _isPrimary)
             {
-                try { _onComplete?.Invoke(false); }
-                finally
-                {
-                    LastCorrectAnswer = null;
-                    LastAnswer = null;
-                }
+                _onComplete?.Invoke(false);
             }
             base.OnClosed(e);
         }
