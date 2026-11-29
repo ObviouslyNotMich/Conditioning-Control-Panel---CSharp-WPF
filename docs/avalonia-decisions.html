@@ -1809,5 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-option-section-not-on-avalonia">2026-11-29: Readable Rows on Avalonia without OptionSection (s20-rows-parts-a; worker)</h2>
+<ul>
+<li>Decision: WPF's <code>Features/OptionSection.cs</code> (foldable Studio section from <code>d697462f31</code>, updated in <code>bb40f9edba</code> and <code>3d646a89f0</code> to propagate <code>RowHue.Hue</code> / <code>RowHue.SliderFill</code> and draw 22 SemiBold Fredoka titles) has no counterpart control on the Avalonia head yet. Avalonia feature views currently use inline <code>Border</code> cards (<code>SettingCardStyle</code>) and <code>MoreFold</code>.</li>
+<li>Why: porting <code>OptionSection</code> itself belongs to its own studio-section lane, not the Readable Rows parts lane. On Avalonia, any container that sets <code>rows:RowHue.Hue</code> already propagates both <code>RowHue.Hue</code> to <code>RowLabel</code>/<code>RowValue</code>/<code>OptionEmblem</code> and <code>RowHue.SliderFill</code> to opted-in <code>PinkSlider</code> tracks via <code>RowHue.ApplyBoxFill</code>.</li>
+<li>When <code>OptionSection</code> is ported, its body will set <code>RowHue.Hue</code> / <code>RowHue.SliderFill</code> from its theme brush and its title will wear <code>RowFonts.Fredoka</code> at 22 SemiBold.</li>
+</ul>
 </body>
 </html>

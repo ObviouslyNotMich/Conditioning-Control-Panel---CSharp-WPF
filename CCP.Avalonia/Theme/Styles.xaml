@@ -21,6 +21,7 @@
 <ResourceDictionary xmlns="https://github.com/avaloniaui"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:fx="clr-namespace:ConditioningControlPanel.Avalonia.Controls"
+                    xmlns:rows="clr-namespace:ConditioningControlPanel.Avalonia.Controls.Rows"
                     xmlns:theme="clr-namespace:ConditioningControlPanel.Avalonia.Theme">
 
   <!-- MainWindow.xaml:525 -->
@@ -164,6 +165,13 @@
     <Setter Property="Foreground" Value="{StaticResource TextLightBrush}"/>
     <Setter Property="TextWrapping" Value="NoWrap"/>
     <Setter Property="VerticalAlignment" Value="Center"/>
+  </ControlTheme>
+
+  <!-- Readable Rows (WPF MainWindow.xaml bb40f9edba): the height of an option row Grid that holds
+       a Controls/Rows RowLabel (34 px emblem, 16 px label, 19 px number with a unit under it).
+       MinHeight, never a fixed Height, so a long label or a two-line value can still grow. -->
+  <ControlTheme x:Key="OptionRow" TargetType="Grid">
+    <Setter Property="MinHeight" Value="46"/>
   </ControlTheme>
 
   <!-- Controls.xaml:60-87: press scales to 0.97 over 80ms (linear), release returns over 150ms
@@ -901,8 +909,17 @@
                  Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                  Value="{TemplateBinding Value, Mode=TwoWay}" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
             <Track.DecreaseButton>
+              <!-- Readable Rows (WPF MainWindow.xaml 3d646a89f0): the fill wears rows:RowHue.SliderFill
+                   (an opted-in box's hue); unset falls back to Foreground (PinkBrush). -->
               <RepeatButton x:Name="PART_DecreaseButton" Theme="{StaticResource SliderFillButton}"
-                            Background="{TemplateBinding Foreground}" Height="3" CornerRadius="1.5"/>
+                            Height="3" CornerRadius="1.5">
+                <RepeatButton.Background>
+                  <MultiBinding Converter="{x:Static rows:RowHue.SliderFillOrFallback}">
+                    <Binding Path="(rows:RowHue.SliderFill)" RelativeSource="{RelativeSource TemplatedParent}"/>
+                    <Binding Path="Foreground" RelativeSource="{RelativeSource TemplatedParent}"/>
+                  </MultiBinding>
+                </RepeatButton.Background>
+              </RepeatButton>
             </Track.DecreaseButton>
             <Track.IncreaseButton>
               <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource SliderFillButton}"

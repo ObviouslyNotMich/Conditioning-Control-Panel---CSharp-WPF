@@ -1,5 +1,9 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Data.Converters;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using ConditioningControlPanel.Emblems;
@@ -34,13 +38,30 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
         /// <summary>
         /// The brush a slider fills its track with (inherited). Null = PinkBrush. Set on the element that
         /// names its own <see cref="HueProperty"/> while <see cref="TintSlidersProperty"/> is on
-        /// (WPF 3d646a89f0 + 5ed0725ee6). A slider theme reads it; the page sweep wires that.
+        /// (WPF 3d646a89f0 + 5ed0725ee6). <c>PinkSlider</c> binds its decrease track to this with
+        /// <see cref="SliderFillOrFallback"/>.
         /// </summary>
         public static readonly AttachedProperty<IBrush?> SliderFillProperty =
             AvaloniaProperty.RegisterAttached<Control, IBrush?>("SliderFill", typeof(RowHue), null, inherits: true);
 
         public static IBrush? GetSliderFill(AvaloniaObject d) => d.GetValue(SliderFillProperty);
         public static void SetSliderFill(AvaloniaObject d, IBrush? value) => d.SetValue(SliderFillProperty, value);
+
+        /// <summary>
+        /// Coalesces <see cref="SliderFillProperty"/> with a fallback brush (typically the slider's
+        /// Foreground / PinkBrush) so PinkSlider wears the section hue when opted in and PinkBrush when null.
+        /// </summary>
+        public static readonly IMultiValueConverter SliderFillOrFallback = new SliderFillFallbackConverter();
+
+        private sealed class SliderFillFallbackConverter : IMultiValueConverter
+        {
+            public object? Convert(IList<object?> values, Type targetType, object? parameter, CultureInfo culture)
+            {
+                if (values.Count > 0 && values[0] is IBrush fill) return fill;
+                if (values.Count > 1 && values[1] is IBrush fallback) return fallback;
+                return null;
+            }
+        }
 
         /// <summary>
         /// The sticker edge every <see cref="OptionEmblem"/> below draws (inherited, ccp-bugs #1742).
@@ -55,17 +76,21 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
 
         static RowHue()
         {
-            HueProperty.Changed.AddClassHandler<Control>((d, _) => ApplyBoxFill(d));
-            TintSlidersProperty.Changed.AddClassHandler<Control>((d, _) => ApplyBoxFill(d));
+            HueProperty.Changed.AddClassHandler<Control>((d, _) => ApplyBoxFill(d, hueChanged: true));
+            TintSlidersProperty.Changed.AddClassHandler<Control>((d, _) => ApplyBoxFill(d, hueChanged: false));
         }
 
         /// <summary>
         /// A box that names its own hue fills its sliders in that hue on a page that opted in. Only the
         /// element that SET the hue acts; the elements that inherit it do nothing here.
         /// </summary>
-        private static void ApplyBoxFill(Control d)
+        private static void ApplyBoxFill(Control d, bool hueChanged)
         {
-            if (!d.IsSet(HueProperty)) return;
+            if (!d.IsSet(HueProperty))
+            {
+                if (hueChanged && d.IsSet(SliderFillProperty)) d.ClearValue(SliderFillProperty);
+                return;
+            }
             var hue = GetHue(d);
             if (GetTintSliders(d) && hue.A != 0) SetSliderFill(d, new ImmutableSolidColorBrush(hue));
             else d.ClearValue(SliderFillProperty);
@@ -109,5 +134,7 @@ namespace ConditioningControlPanel.Avalonia.Controls.Rows
         public const double UnitSize = 11;
         /// <summary>Emblem box beside a label.</summary>
         public const double EmblemSize = 34;
+        /// <summary>A door list entry's caption (DoorLabel): the row label's size.</summary>
+        public const double DoorSize = LabelSize;
     }
 }

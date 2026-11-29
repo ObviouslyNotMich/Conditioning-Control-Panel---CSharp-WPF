@@ -1,12 +1,16 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using CCP.Avalonia.Testing;
 using ConditioningControlPanel.Avalonia.Controls.Rows;
 using ConditioningControlPanel.Emblems;
@@ -169,25 +173,110 @@ public sealed class RowPartsTests
             Assert.False(inner.IsSet(RowHue.SliderFillProperty)); // inherited, the child did not set it
             RowHue.SetTintSliders(page, false);
             Assert.Null(RowHue.GetSliderFill(inner));
+            // Clearing Hue on the box also clears its SliderFill rather than leaving a stale fill.
+            RowHue.SetTintSliders(page, true);
+            Assert.NotNull(RowHue.GetSliderFill(inner));
+            box.ClearValue(RowHue.HueProperty);
+            Assert.Null(RowHue.GetSliderFill(inner));
         }
         finally { w.Close(); }
         return Task.CompletedTask;
     });
 
-    private static Color[] Pixels(Control c)
+    [Fact]
+    public Task OptionRow_applies_MinHeight_46_and_grows_for_wrapped_labels() => AvaloniaTestDispatcher.RunAsync(() =>
     {
-        var size = new PixelSize(34, 34);
+        EnsureApp();
+        Assert.True(Application.Current!.TryFindResource("OptionRow", out var res), "OptionRow theme missing");
+        var theme = Assert.IsType<ControlTheme>(res);
+
+        var shortRow = new Grid { Theme = theme, Children = { new RowLabel { Text = "Per hour", Emblem = EmblemKind.Often } } };
+        var longRow = new Grid
+        {
+            Theme = theme,
+            Width = 160,
+            Children = { new RowLabel { Text = "A very long option label that wraps across multiple lines inside an OptionRow", Emblem = EmblemKind.Often } },
+        };
+        var w = Show(new StackPanel { Children = { shortRow, longRow } });
+        try
+        {
+            Assert.Equal(46, shortRow.MinHeight);
+            Assert.True(double.IsNaN(shortRow.Height), "OptionRow must use MinHeight, never a fixed Height");
+            Assert.True(shortRow.Bounds.Height >= 46, $"short OptionRow height was {shortRow.Bounds.Height}");
+            Assert.True(longRow.Bounds.Height > 46, $"wrapped OptionRow should grow past 46 (was {longRow.Bounds.Height})");
+        }
+        finally { w.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Slider_decrease_track_wears_section_hue_only_when_opted_in() => AvaloniaTestDispatcher.RunAsync(() =>
+    {
+        EnsureApp();
+        var slider = new Slider { Minimum = 0, Maximum = 100, Value = 50, Width = 200 };
+        var box = new Border { Child = slider };
+        var page = new StackPanel { Children = { box } };
+        var w = Show(page);
+        try
+        {
+            var pink = Assert.IsAssignableFrom<ISolidColorBrush>(slider.FindResource("PinkBrush")).Color;
+            var decrease = slider.GetVisualDescendants().OfType<RepeatButton>().Single(b => b.Name == "PART_DecreaseButton");
+
+            // Neither TintSliders nor Hue set: track fill is PinkBrush.
+            Assert.Equal(pink, Assert.IsAssignableFrom<ISolidColorBrush>(decrease.Background).Color);
+
+            // Hue set without TintSliders opt-in: still PinkBrush.
+            RowHue.SetHue(box, Green);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(pink, Assert.IsAssignableFrom<ISolidColorBrush>(decrease.Background).Color);
+
+            // TintSliders opted in + Hue on box: track fill switches to section hue.
+            RowHue.SetTintSliders(page, true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Green, Assert.IsAssignableFrom<ISolidColorBrush>(decrease.Background).Color);
+            var tintedPixels = Pixels(slider, 200, 18);
+            Assert.Contains(tintedPixels, p => p.A > 200 && p.G > p.R + 40);
+
+            // Opting out (or clearing Hue) reverts back to PinkBrush.
+            RowHue.SetTintSliders(page, false);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(pink, Assert.IsAssignableFrom<ISolidColorBrush>(decrease.Background).Color);
+
+            RowHue.SetTintSliders(page, true);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(Green, Assert.IsAssignableFrom<ISolidColorBrush>(decrease.Background).Color);
+            box.ClearValue(RowHue.HueProperty);
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(pink, Assert.IsAssignableFrom<ISolidColorBrush>(decrease.Background).Color);
+        }
+        finally { w.Close(); }
+        return Task.CompletedTask;
+    });
+
+    [Fact]
+    public void Nunito_OFL_licence_ships_beside_the_binary()
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "ThirdPartyNotices", "OFL-Nunito.txt");
+        Assert.True(File.Exists(path), "missing shipped licence: " + path);
+        var text = File.ReadAllText(path);
+        Assert.Contains("SIL OPEN FONT LICENSE", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(RowFonts.LabelSize, RowFonts.DoorSize);
+    }
+
+    private static Color[] Pixels(Control c, int width = 34, int height = 34)
+    {
+        var size = new PixelSize(width, height);
         using var bmp = new RenderTargetBitmap(size);
         bmp.Render(c);
-        var px = new byte[34 * 34 * 4];
+        var px = new byte[width * height * 4];
         var buffer = System.Runtime.InteropServices.Marshal.AllocHGlobal(px.Length);
         try
         {
-            bmp.CopyPixels(new PixelRect(size), buffer, px.Length, 34 * 4);
+            bmp.CopyPixels(new PixelRect(size), buffer, px.Length, width * 4);
             System.Runtime.InteropServices.Marshal.Copy(buffer, px, 0, px.Length);
         }
         finally { System.Runtime.InteropServices.Marshal.FreeHGlobal(buffer); }
         // BGRA, premultiplied.
-        return Enumerable.Range(0, 34 * 34).Select(i => Color.FromArgb(px[i * 4 + 3], px[i * 4 + 2], px[i * 4 + 1], px[i * 4])).ToArray();
+        return Enumerable.Range(0, width * height).Select(i => Color.FromArgb(px[i * 4 + 3], px[i * 4 + 2], px[i * 4 + 1], px[i * 4])).ToArray();
     }
 }
