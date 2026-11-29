@@ -1809,5 +1809,11 @@ const m=document.getElementById('ledger-meta');const s=document.querySelector('.
 <li>Visible difference: no blur and no melt warp. Bubbles v2 is offered on this head on that basis.</li>
 <li>Alternatives: hold the pop until a self-excluding capture exists (the bubble would pay XP only); a blurred capture that includes the overlays.</li>
 </ul>
+<h2 id="2026-11-29-main-window-theme-glows-and-combo-slide">2026-11-29: MainWindow theme glows use BoxShadow and combo popup slides 12px (theme-main-window; worker)</h2>
+<ul>
+<li>Decision: <code>CollapsibleCard</code> (15px, opacity 0.15) and <code>BlinkTrainerGradientSlider</code> thumb (8px, opacity 0.8) paint their <code>PinkColor</code> glows via <code>InputFx</code> <code>BoxShadow</code> on unclipped <code>Border</code>s rather than <code>DropShadowEffect</code>, and <code>InputPopupFx.Motion.Slide</code> slides combo popups vertically from -12px to 0 over 150ms on open only, skipping at <code>MotionLevel.Off</code> and closing immediately on panic.</li>
+<li>Why: P82 forbids new <code>DropShadowEffect</code>s in markup (<code>AmbientBeatLoopsTests.NoNewEffectInXaml</code>); an unclipped outer border keeps the halo visible while an inner border clips card content. Using a 12px slide offset instead of full popup height keeps dropdown rows inside the popup bounds so items stay hit-testable immediately while opening.</li>
+<li>Visible difference: subtle vertical slide (-12px to 0) instead of full-height unfurl; identical blur, opacity, color and 150ms duration, plus stricter panic cleanup via <code>input-popups</code>.</li>
+</ul>
 </body>
 </html>

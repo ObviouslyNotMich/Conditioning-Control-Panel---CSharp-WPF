@@ -926,16 +926,17 @@
     <Style Selector="^:disabled /template/ Thumb#SliderThumb"><Setter Property="Opacity" Value="0.35"/></Style>
   </ControlTheme>
 
-  <!-- MainWindow.xaml:350. Same parts, heavier: 6px track, pink->purple gradient fill, 16px pink
-       thumb with a white ring. The thumb's DropShadowEffect glow is dropped. -->
+  <!-- MainWindow.xaml:357-414. Same parts, heavier: 6px track, pink->purple gradient fill, 16px pink
+       thumb with a white ring and 8px 0.8 pink glow (BoxShadow via InputFx rather than DropShadowEffect, P82). -->
   <ControlTheme x:Key="BlinkTrainerGradientSlider" TargetType="Slider">
+    <Setter Property="ClipToBounds" Value="False"/>
     <Setter Property="MinHeight" Value="22"/>
     <Setter Property="Foreground" Value="{DynamicResource PinkBrush}"/>
     <Setter Property="Template">
       <ControlTemplate TargetType="Slider">
-        <Grid Height="22">
+        <Grid Height="22" ClipToBounds="False">
           <Border Height="6" CornerRadius="3" Background="#22FFFFFF" VerticalAlignment="Center"/>
-          <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center"
+          <Track x:Name="PART_Track" Orientation="Horizontal" VerticalAlignment="Center" ClipToBounds="False"
                  Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
                  Value="{TemplateBinding Value, Mode=TwoWay}" IsDirectionReversed="{TemplateBinding IsDirectionReversed}">
             <Track.DecreaseButton>
@@ -951,10 +952,12 @@
             <Track.IncreaseButton>
               <RepeatButton x:Name="PART_IncreaseButton" Theme="{StaticResource SliderFillButton}" Background="Transparent" Height="6"/>
             </Track.IncreaseButton>
-            <Thumb Width="16" Height="16" Cursor="Hand">
+            <Thumb x:Name="SliderThumb" Width="16" Height="16" Cursor="Hand" ClipToBounds="False">
               <Thumb.Template>
                 <ControlTemplate TargetType="Thumb">
-                  <Ellipse Fill="{DynamicResource PinkBrush}" Stroke="White" StrokeThickness="1.5"/>
+                  <Border x:Name="ThumbBody" Width="16" Height="16" CornerRadius="8" ClipToBounds="False"
+                          Background="{DynamicResource PinkBrush}" BorderBrush="White" BorderThickness="1.5"
+                          fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="8" fx:InputFx.GlowOpacity="0.8"/>
                 </ControlTemplate>
               </Thumb.Template>
             </Thumb>
@@ -1148,6 +1151,7 @@
                             VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
           <Popup x:Name="PART_Popup" WindowManagerAddShadowHint="False"
                  IsOpen="{TemplateBinding IsDropDownOpen, Mode=TwoWay}"
+                 fx:InputPopupFx.Animation="Slide"
                  MinWidth="{Binding Bounds.Width, RelativeSource={RelativeSource TemplatedParent}}"
                  PlacementTarget="Background" IsLightDismissEnabled="True" InheritsTransform="True">
             <Border x:Name="PopupBorder" Margin="0,4,0,0" CornerRadius="10" Padding="4"
@@ -1305,14 +1309,15 @@
     </Setter>
   </ControlTheme>
 
-  <!-- MainWindow.xaml:1366. Gradient-border card with a left accent strip and a chevron that
-       rotates on expand. Expander's IsExpanded drives the content; the chevron rotation is a
-       :expanded selector rather than a Storyboard. DropShadowEffect dropped. -->
+  <!-- MainWindow.xaml:1470. Gradient-border card with a left accent strip, 15px 0.15 pink ambient
+       glow (BoxShadow via InputFx rather than DropShadowEffect, P82), and a chevron that rotates
+       on expand. Outer border stays unclipped so the glow renders outside; inner border clips content. -->
   <ControlTheme x:Key="CollapsibleCard" TargetType="Expander">
     <Setter Property="IsExpanded" Value="True"/>
     <Setter Property="Template">
       <ControlTemplate TargetType="Expander">
-        <Border CornerRadius="10" Margin="0,0,0,10" BorderThickness="1" ClipToBounds="True">
+        <Border x:Name="CardBorder" CornerRadius="10" Margin="0,0,0,10" BorderThickness="1" ClipToBounds="False"
+                fx:InputFx.GlowColor="{DynamicResource PinkColor}" fx:InputFx.GlowBlur="15" fx:InputFx.GlowOpacity="0.15">
           <Border.Background>
             <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
               <GradientStop Color="{DynamicResource SurfaceBg}" Offset="0"/>
@@ -1325,49 +1330,51 @@
               <GradientStop Color="{DynamicResource PatreonPurple}" Offset="1"/>
             </LinearGradientBrush>
           </Border.BorderBrush>
-          <Grid RowDefinitions="Auto,Auto">
-            <ToggleButton Grid.Row="0" x:Name="PART_toggle" Cursor="Hand"
-                          IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"
-                          HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
-              <!-- Own template: Fluent's ToggleButton paints its :checked state accent-blue,
-                   and an expanded card is always :checked. WPF's header is a bare Border. -->
-              <ToggleButton.Template>
-                <ControlTemplate TargetType="ToggleButton">
-                  <Border Background="Transparent" Padding="12,10">
-                    <ContentPresenter Content="{TemplateBinding Content}"/>
-                  </Border>
-                </ControlTemplate>
-              </ToggleButton.Template>
-              <Grid ColumnDefinitions="3,8,*,Auto">
-                <Rectangle Grid.Column="0" RadiusX="1.5" RadiusY="1.5">
-                  <Rectangle.Fill>
-                    <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
-                      <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
-                      <GradientStop Color="{DynamicResource PatreonPurple}" Offset="1"/>
-                    </LinearGradientBrush>
-                  </Rectangle.Fill>
-                </Rectangle>
-                <ContentPresenter Grid.Column="2" Content="{TemplateBinding Header}"
-                                  ContentTemplate="{TemplateBinding HeaderTemplate}"
-                                  VerticalAlignment="Center"/>
-                <!-- WPF draws "&#x25B8;" (14 Bold). Not every Linux face has U+25B8, and the fallback
-                     glyph came out about twice the size; the filled caret is the same small triangle. -->
-                <fx:IconGlyph x:Name="Chevron" Grid.Column="3" Kind="CaretRight" Variant="Filled" Size="8"
-                              Foreground="{DynamicResource PinkBrush}" VerticalAlignment="Center" Margin="8,0,4,0"
-                              RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
-                  <fx:IconGlyph.Transitions>
-                    <Transitions>
-                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2"/>
-                    </Transitions>
-                  </fx:IconGlyph.Transitions>
-                </fx:IconGlyph>
-              </Grid>
-            </ToggleButton>
-            <ContentPresenter x:Name="PART_ContentPresenter" Grid.Row="1" Margin="15,0,15,15"
-                              Content="{TemplateBinding Content}"
-                              ContentTemplate="{TemplateBinding ContentTemplate}"
-                              IsVisible="{TemplateBinding IsExpanded}"/>
-          </Grid>
+          <Border CornerRadius="9" ClipToBounds="True">
+            <Grid RowDefinitions="Auto,Auto">
+              <ToggleButton Grid.Row="0" x:Name="PART_toggle" Cursor="Hand"
+                            IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}"
+                            HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch">
+                <!-- Own template: Fluent's ToggleButton paints its :checked state accent-blue,
+                     and an expanded card is always :checked. WPF's header is a bare Border. -->
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border Background="Transparent" Padding="12,10">
+                      <ContentPresenter Content="{TemplateBinding Content}"/>
+                    </Border>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+                <Grid ColumnDefinitions="3,8,*,Auto">
+                  <Rectangle Grid.Column="0" RadiusX="1.5" RadiusY="1.5">
+                    <Rectangle.Fill>
+                      <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                        <GradientStop Color="{DynamicResource PinkColor}" Offset="0"/>
+                        <GradientStop Color="{DynamicResource PatreonPurple}" Offset="1"/>
+                      </LinearGradientBrush>
+                    </Rectangle.Fill>
+                  </Rectangle>
+                  <ContentPresenter Grid.Column="2" Content="{TemplateBinding Header}"
+                                    ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                    VerticalAlignment="Center"/>
+                  <!-- WPF draws "&#x25B8;" (14 Bold). Not every Linux face has U+25B8, and the fallback
+                       glyph came out about twice the size; the filled caret is the same small triangle. -->
+                  <fx:IconGlyph x:Name="Chevron" Grid.Column="3" Kind="CaretRight" Variant="Filled" Size="8"
+                                Foreground="{DynamicResource PinkBrush}" VerticalAlignment="Center" Margin="8,0,4,0"
+                                RenderTransformOrigin="50%,50%" RenderTransform="rotate(0deg)">
+                    <fx:IconGlyph.Transitions>
+                      <Transitions>
+                        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2"/>
+                      </Transitions>
+                    </fx:IconGlyph.Transitions>
+                  </fx:IconGlyph>
+                </Grid>
+              </ToggleButton>
+              <ContentPresenter x:Name="PART_ContentPresenter" Grid.Row="1" Margin="15,0,15,15"
+                                Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}"
+                                IsVisible="{TemplateBinding IsExpanded}"/>
+            </Grid>
+          </Border>
         </Border>
       </ControlTemplate>
     </Setter>
