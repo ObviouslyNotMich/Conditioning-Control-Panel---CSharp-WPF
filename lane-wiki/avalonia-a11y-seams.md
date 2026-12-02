@@ -1,0 +1,6 @@
+# Avalonia Localization Binding Priority and ButtonAccessibleName (2026-12-02)
+
+- As of `CC-Labs-it/Conditioning-Control-Panel@ab1886865d`, `CCP.Avalonia/Localization/StrExtension.cs:46` attaches `{loc:Str ...}` bindings at `BindingPriority.Template`.
+- Calling `ToolTip.SetTip(control, value)` or `AutomationProperties.SetName(control, value)` from code-behind writes at `BindingPriority.LocalValue`, which permanently shadows `{loc:Str ...}` XAML bindings and prevents live language updates unless a `LanguageChanged` handler refreshes them. Prefer leaving `{loc:Str ...}` live in XAML or binding via `StrExtension.ProvideValue`.
+- As of `CC-Labs-it/Conditioning-Control-Panel@ab1886865d`, `CCP.Avalonia/Controls/ButtonAccessibleName.cs` automatically mirrors `ToolTip.Tip` to `AutomationProperties.Name` for buttons whose `Content` is a `Control` with no `TextBlock` descendants (for example `IconGlyph` or vector `Grid`/`Path` icons), unless a `LocalValue` `AutomationProperties.Name` overrides it.
+- Icon buttons whose `Content` is a string or contains a glyph `TextBlock` (for example `"?"`, `"X"`, `"-"`, `"▼"`, `"⏸"`) and `ToggleButton` controls do not receive automatic naming from `ButtonAccessibleName` and need explicit `AutomationProperties.Name` bindings.
