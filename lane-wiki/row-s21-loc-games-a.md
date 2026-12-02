@@ -1,0 +1,6 @@
+# Row Log: `agy/s21-loc-games-a`
+
+- **2026-12-02**: Started from `origin/sync/73-linux` (`ab1886865dc0654fd70e156242bf79562fd8ac83`) in `/home/antigravity/worktrees/s21-loc-games-a`.
+- **2026-12-02**: Worker A (`574df8e954fb796746fe95278159b27e`) localized `CCP.Avalonia/Views/Games/` (`GameWindow.cs:293`, `GameWindow.JustDrop.cs:184`, `GameWindow.RaceTracks.cs:36,118,122`, `RaceTrackPlayer.cs:73,298,305,315,324,346`, `RaceCloudWindow.cs:45`), added 11 keys across all 10 `CCP.Core/Localization/Languages/*.json` files (including missing `br_word_*` keys used by `GameWindow.Breakout.cs:174-175`), and added `Tests/CCP.Avalonia.Tests/GamesLocTests.cs`.
+- **2026-12-02**: Verifier A (`11b9c26e6738da17428a26b4b4f20d9a`) caught corrupted commit Author/Committer metadata (from rate-limited `gh` writing JSON error into `~/.gitconfig`) and missing `try/finally` teardown in `GamesLocTests.cs`. Both were fixed and amended to `d0a9e67f595989f573273ee0f22086dee664b3e2` (`16 files changed, 221 insertions(+), 20 deletions(-)` = 241 changed lines).
+- **2026-12-02**: Re-verified PASS: `GamesLocTests` 5/5 pass, `EveryLanguageFileParsesStrictlyAndIsOffered` 1/1 pass, `IconGuardTests` 6/6 pass, `TakeawayShelfTests` 13/13 pass, impacted `GameWindowTests` + `RaceTrackPlayerTests` 62/62 pass (5 LibVLC-gated skipped), `RaceCloudWindowTests` 14/14 pass.

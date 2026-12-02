@@ -1,0 +1,9 @@
+# Audit and Two-Part Split (`s21-loc-games`)
+
+- **2026-12-02**: Audited `CCP.Avalonia/Views/Games` (33 `.cs`, 0 `.axaml`) and `CCP.Avalonia/Views/Overlays` (55 `.cs`, 0 `.axaml`) at `CC-Labs-it/Conditioning-Control-Panel@ab1886865d` (`sync/73-linux`) against WPF `origin/main@5c1cbd82fe`.
+- **2026-12-02**: All 10 language JSON files live at `CCP.Core/Localization/Languages/{de,en,es,fr,it,ja,ko,pt-BR,ru,zh-CN}.json`. Adding a key costs 10 lines across all 10 files (insert near top right after `{` to avoid trailing-comma diff churn).
+- **2026-12-02**: Decision: split into two stacked branches, each strictly under 300 changed lines (tests included):
+  1. `agy/s21-loc-games-a` (base `sync/73-linux`): `CCP.Avalonia/Views/Games/` (`GameWindow.cs:293`, `GameWindow.JustDrop.cs:184`, `GameWindow.Breakout.cs` missing `br_word_*` keys in JSONs, `GameWindow.RaceTracks.cs:36,118,122`, `RaceTrackPlayer.cs:73,298,305,315,324,346`, `RaceCloudWindow.cs:45`) + `Tests/CCP.Avalonia.Tests/GamesLocTests.cs`.
+  2. `agy/s21-loc-games-b` (stacked on `agy/s21-loc-games-a`): `CCP.Avalonia/Views/Overlays/` (`MandatoryVideoOverlay.cs:1184,1363-1365`, `TakeoverAnnouncerOverlay.cs:186`, `SpeakCueOverlay.cs:146`, plus `Baselines/icon-emoji.count` if emoji ratchet drops `155 -> 154`) + overlay tests added to `Tests/CCP.Avalonia.Tests/GamesLocTests.cs`.
+- **2026-12-02**: Skipped CB areas (`AfterglowLineOverlay`, `BouncingTextOverlay.Scrawl`, `BrainDrain*`, `LightsDown*`, `UndertowOverlay`, `WhirlpoolOverlay`, `PinkFilterOverlay`, `SteamOverlay`, `TintOverlayWindow`, `FlashOverlay*.Deck`), borderless hidden titles (`"CCP Video"`, `"BlinkTrainerOverlay"`), `--render-all` proof constructors, and `SubliminalWhisperShow.cs:199,232` (mod fallback text also used as audio trigger lookup key).
+- **2026-12-02**: Open PR check confirmed none of the open PRs touching `Views/Games` or `Views/Overlays` perform this localization work.

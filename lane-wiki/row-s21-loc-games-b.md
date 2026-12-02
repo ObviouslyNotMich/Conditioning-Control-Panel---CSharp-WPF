@@ -1,0 +1,6 @@
+# Row Log: `agy/s21-loc-games-b`
+
+- **2026-12-02**: Started stacked on `agy/s21-loc-games-a` (`d0a9e67f595989f573273ee0f22086dee664b3e2`) in `/home/antigravity/worktrees/s21-loc-games-b`.
+- **2026-12-02**: Worker B (`18b642b1131f62dade5e7cec73479ffd`) localized `CCP.Avalonia/Views/Overlays/` (`MandatoryVideoOverlay.cs:1184,1363-1365`, `TakeoverAnnouncerOverlay.cs:186`, `SpeakCueOverlay.cs:146`), added 6 keys across all 10 `CCP.Core/Localization/Languages/*.json` files (preserving exact WPF wording in `en.json` and dry/short punctuation-clean translations in the other 9), lowered `Tests/CCP.Avalonia.Tests/Baselines/icon-emoji.count` from `155` to `154`, and extended `Tests/CCP.Avalonia.Tests/GamesLocTests.cs` (7 red failures before fix -> 11/11 passing after fix).
+- **2026-12-02**: Committed `fcedf72abd82609e9a157a2a86f8f190ba3fd960` (`15 files changed, 114 insertions(+), 8 deletions(-)` = 122 changed lines against `d0a9e67f`).
+- **2026-12-02**: Verifier B (`39bc2cfcdf22a5892216b09c79334012`) returned PASS on first review with 0 blockers (`GamesLocTests` + `IconGuardTests` + `SpeakCueOverlayTests` + `TakeoverTests`: 41/41 pass; `EveryLanguageFileParsesStrictlyAndIsOffered`: 1/1 pass).
