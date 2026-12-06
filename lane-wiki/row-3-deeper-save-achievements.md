@@ -1,0 +1,21 @@
+# Row 3: s16-deeper-save-achievements (2026-12-06)
+
+- **Status:** done, verified, pushed to `fork` as `agy/s16-deeper-save-achievements`
+- **Commit:** `1f1d962e21e14e3670984a0e88f31784c84bb416` (`port(achievements): wire Deeper editor save to not_a_video_editor and mad_scientist`)
+- **START ref:** `origin/avalonia-port/agy-s14-remote-achievements` (`5074f1576a4eb4e0763b8cd62942e07e9d73cbd9`)
+- **Diff stat vs START:** 4 files changed, 87 insertions(+), 0 deletions(-)
+  - `CCP.Core/Services/Progression/AchievementEngine.cs` (+10)
+  - `CCP.Avalonia/Views/Deeper/DeeperEditorWindow.axaml.cs` (+3)
+  - `Tests/CCP.Core.Tests/AchievementEngineTests.cs` (+28)
+  - `Tests/CCP.Avalonia.Tests/DeeperEditorParityTests.cs` (+46)
+  - `docs/avalonia-parity.html` untouched (START PR only edits `shell-remote-control`, which remains accurate)
+- **WPF reference checked on `origin/main` (`19cf63a29d`):**
+  - `ConditioningControlPanel/Services/GamificationBridge.cs:34,78-79,188,441-469` (`MadScientistRules = 5`, increments `EnhancementsBuilt`, marks dirty, unlocks free `not_a_video_editor` and free `mad_scientist` when `Rules.Count >= 5`)
+  - `ConditioningControlPanel/Views/Deeper/DeeperEditorWindow.xaml.cs:4528-4529` (sole emitter of `FileSaved` in WPF, matching `CCP.Avalonia/Views/Deeper/DeeperEditorWindow.axaml.cs:2780-2781`)
+  - `ConditioningControlPanel/App.xaml.cs:2255-2258,2998`
+- **Design decision (2026-12-06):** Wired `App.Achievements?.TrackEnhancementSaved(_enhancement.Rules.Count)` directly in `DeeperEditorWindow.SaveToAsync` (with `try/catch`) rather than registering a static `CoreTutorialEvents` listener, matching Avalonia's `Track*` pattern and preventing synthetic tutorial tests emitting `"FileSaved"` from mutating `App.Achievements`. Verified by `verifier` as equivalent because `SaveToAsync` is the sole `FileSaved` emitter and `WriteProjectFile` preserves `_enhancement.Rules`.
+- **Tests:**
+  - Core `AchievementEngineTests`: red before fix (`CS1061` missing `TrackEnhancementSaved`); green after fix: 31 passed / 0 failed / 31 total
+  - Avalonia `DeeperEditorParityTests`: red before fix (1 failed / 0 passed on `SaveTracksNotAVideoEditorAndMadScientistAchievements`, expected 1 actual 0); green after fix: 11 passed / 0 failed / 11 total
+- **Duplicate PR check:** Verified none of #6117, #6152, #6148, #3464, #5892, #6227, #6228, #6231, #6256, #6300, #6166, #6167, #6171, #6271 implemented Deeper save achievements.
+- **Merge note:** `#6152` edits `DeeperEditorWindow.axaml.cs`; will rebase when landing.

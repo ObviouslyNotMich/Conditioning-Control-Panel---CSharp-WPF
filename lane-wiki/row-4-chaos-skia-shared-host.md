@@ -1,0 +1,22 @@
+# Row 4: s16-chaos-skia-shared-host (2026-12-06)
+
+- **Status:** done, verified, pushed to `fork` as `agy/s16-chaos-skia-shared-host`
+- **Commit:** `29037faea7f412c74329e1c283b14e7c43c3e254` (`port(chaos): host ChaosSkiaFxOverlay on SharedOverlayHost at CompositorLayers.Fx and hide visible surfaces on EnsureCreated`)
+- **START ref:** `origin/avalonia-port/agy-s14-chaos-run-lifecycle` (`330185a07880ad67332f497f9eb8b97e9c39d047`)
+- **Diff stat vs START:** 2 files changed, 265 insertions(+), 19 deletions(-) (284 total changed lines, under 300)
+  - `CCP.Avalonia/Views/Chaos/ChaosSkiaFxOverlay.cs` (+115/-19)
+  - `Tests/CCP.Avalonia.Tests/ChaosSkiaFxOverlayTests.cs` (+150)
+  - `SharedOverlayHost.cs`, `ChaosRunHost.cs`, and `docs/avalonia-parity.html` untouched (START PR #6111 only edited `chaos-overlay-window`)
+- **WPF reference checked on `origin/main` (`19cf63a29d`):**
+  - `ConditioningControlPanel/Chaos/ChaosSkiaFxOverlay.cs:45-59,92-141,156-165`
+  - `ConditioningControlPanel/Services/Compositor/CompositorLayers.cs:40` (`Fx = 120`)
+  - `ConditioningControlPanel/Services/Chaos/ChaosModeService.cs:412,753,3191,3244,3331`
+  - `ConditioningControlPanel/App.xaml.cs:508-509`
+- **Safety path (close) proof:**
+  - Red before fix (`ChaosSkiaFxOverlayTests`): 3 failed / 10 passed / 13 total:
+    - `ChaosStopReleasesFxLease`: `Assert.Single() Failure: The collection was empty` at `ChaosSkiaFxOverlayTests.cs:626`
+    - `EnsureCreatedHidesVisibleOverlayWithoutDroppingSharedStage`: `Assert.False() Failure / Expected: False / Actual: True` at `ChaosSkiaFxOverlayTests.cs:747`
+    - `SharedHostRendersAtFxLayerAndFallsBackWhenUnifiedHostOffOrRefused`: `Assert.Empty() Failure` at `ChaosSkiaFxOverlayTests.cs:688`
+  - Green after fix (worker and verifier): 13 passed / 0 failed / 13 total
+- **Design notes (2026-12-06):** `ChaosRunHost.cs:1138` required no edits because `skiaFx.Hosts` is empty on the shared-host path (matching WPF `ChaosSkiaFxOverlay.cs:117-119`). On teardown (`CloseActive`, `ChaosRunHost.ForceShutdown`, `PanicSurfaces`, or external `Stage.Closed`), `Stage.Closed` is unsubscribed before removing `FxSurface` and disposing per-screen `SharedOverlayHost.Lease` without closing stages held by other consumers.
+- **Duplicate PR check:** Verified none of #6111, #6116, #6104, #6080, #5989, #5981, #5976, #6026, #6065, #3983, #6362, #6223, #6225, #6272, #6294, #6363, #6365, #6367, #6177, #6176, #5856 hosted `ChaosSkiaFxOverlay` on `SharedOverlayHost` or implemented `EnsureCreated()` hide-if-visible.
